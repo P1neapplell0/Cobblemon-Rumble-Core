@@ -4,6 +4,8 @@ import java.nio.file.Files;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
+
 import net.minecraft.SharedConstants;
 import net.minecraft.Util;
 
@@ -31,6 +33,10 @@ public final class FrontierPresetDataCheck {
         data.update(first, legacy, true);
         data.update(second, legacy, true);
         data.update(second, List.of(), false);
+        var full = IntStream.range(0, 20)
+                .mapToObj(i -> i == 19 ? edited.getFirst() : legacy.getFirst()).toList();
+        var third = UUID.randomUUID();
+        data.update(third, full, false);
         var path = Files.createTempFile("rumble-frontier-presets-", ".dat");
         try {
             data.save(path.toFile(), null); // This format stores plain IDs, not registry-bound data.
@@ -41,6 +47,7 @@ public final class FrontierPresetDataCheck {
             if (!edited.equals(restored.get(first)) || !List.of().equals(restored.get(second))) {
                 throw new AssertionError("Presets or intentional deletions did not survive reload");
             }
+            if (!full.equals(restored.get(third))) throw new AssertionError("All 20 presets must survive reload");
             var oversized = FrontierRooms.encodePresets(Collections.nCopies(FrontierRooms.PRESET_LIMIT, legacy.getFirst()));
             oversized.add(FrontierRooms.encode(legacy.getFirst()));
             if (FrontierRooms.decodePresets(oversized) != null) throw new AssertionError("Oversized preset payload accepted");

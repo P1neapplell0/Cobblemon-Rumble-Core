@@ -255,7 +255,7 @@ public final class FrontierRooms {
                 && SmashConfig.<Boolean>get(SmashConfig.ENABLED);
     }
 
-    public static final int PRESET_LIMIT = 10;
+    public static final int PRESET_LIMIT = 20;
     public static final int TEAM_BOT_LIMIT = 8;
 
     static boolean inWaitingRoom(UUID player) { return MEMBERS.containsKey(player); }
