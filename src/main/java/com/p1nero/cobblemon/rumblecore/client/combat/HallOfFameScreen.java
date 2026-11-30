@@ -48,6 +48,11 @@ public final class HallOfFameScreen extends Screen {
     public static void register(FMLClientSetupEvent event) { event.enqueueWork(HallOfFame::registerClient); }
 
     public static void open(HallOfFame.Show packet) {
+        if (ChampionCeremony.play(packet)) return;
+        openFallback(packet);
+    }
+
+    static void openFallback(HallOfFame.Show packet) {
         var minecraft = Minecraft.getInstance();
         minecraft.setScreen(new HallOfFameScreen(null, packet.token(), packet.data()));
     }

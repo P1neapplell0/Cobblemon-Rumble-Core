@@ -54,6 +54,8 @@ val developmentMods = fileTree("libs") {
     include("*.jar")
     exclude("*-sources.jar", "*-javadoc.jar")
     exclude("rbrctai-*.jar")
+    // 1.4.0 and 1.5.0 have the same mod ID; compile/run the build with the Hall of Fame API.
+    exclude("cobblemoncinematics-neoforge1.21.1-1.4.0.jar")
     exclude { it.name.lowercase().let { name ->
         name.contains("autobattle") || name.contains("auto-battle") || name.contains("auto_battle") || name.startsWith("smartbattleai-")
     } }

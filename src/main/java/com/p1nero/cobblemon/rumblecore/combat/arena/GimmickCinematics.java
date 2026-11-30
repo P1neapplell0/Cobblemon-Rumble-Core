@@ -42,7 +42,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 @EventBusSubscriber(modid = CobblemonRumbleCore.MOD_ID)
 public final class GimmickCinematics {
     public enum Kind { MEGA_EVOLUTION, DYNAMAX, Z_MOVE, TERASTALIZATION }
-    // Cinematics 1.4.0: the Pokémon reveal starts at 2020 ms in its 5600 ms timeline.
+    // Cinematics 1.4.0–1.5.0: the Pokémon reveal starts at 2020 ms in its 5600 ms timeline.
     public static final int TRAINER_INTRO_MS = 2020;
     public static final int ANIMATION_MS = 5600 - TRAINER_INTRO_MS;
     private static final int MIN_TICKS = (ANIMATION_MS + 49) / 50, TIMEOUT_TICKS = MIN_TICKS + 48;

@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Cobblemon Cinematics 1.4.0: reuse the Pokémon reveal/cry phase without the trainer intro.
+/** Cobblemon Cinematics 1.4.0–1.5.0: reuse the Pokémon reveal/cry phase without the trainer intro.
  * These hooks are scoped to our RTC screen; native turn-based scenes and debug previews stay untouched. */
 @Mixin(targets = "com.p1nero.cceib.client.compat.megashowdown.MegaShowdownCinematicManager", remap = false)
 abstract class RealtimeGimmickPresentation {

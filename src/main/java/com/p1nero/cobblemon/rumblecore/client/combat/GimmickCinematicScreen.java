@@ -110,7 +110,7 @@ public final class GimmickCinematicScreen extends Screen {
         graphics.drawCenteredString(font, scene.pokemon().getDisplayName(false), width / 2, height / 2 + 4, 0xFFFFFF);
     }
 
-    /** Cinematics 1.4.0 only exposes the native turn-based message hook publicly. Its private
+    /** Cinematics 1.4.0–1.5.0 only exposes the native turn-based message hook publicly. Its private
      * enqueue/render methods are isolated here so the mod is still optional on both sides. */
     private static final class Backend {
         private static Object manager;
