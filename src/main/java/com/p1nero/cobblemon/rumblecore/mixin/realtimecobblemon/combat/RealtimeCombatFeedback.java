@@ -1,5 +1,6 @@
 package com.p1nero.cobblemon.rumblecore.mixin.realtimecobblemon.combat;
 
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaRules;
 import com.cobblemon.mod.common.api.moves.Move;
 import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.pokemon.Pokemon;
@@ -23,9 +24,10 @@ abstract class RealtimeCombatFeedback {
 
     @WrapOperation(method = "sendHud", at = @At(value = "INVOKE", target =
             "Lcom/cobblemon/mod/common/api/moves/Move;getDisplayName()Lnet/minecraft/network/chat/MutableComponent;"))
-    private static MutableComponent rumble$displayPp(Move move, Operation<MutableComponent> original, @Local MoveInfo info) {
+    private static MutableComponent rumble$displayPp(Move move, Operation<MutableComponent> original, @Local MoveInfo info, @Local(argsOnly = true) Smash.Session session) {
         var replacement = move.getName().equals(info.id()) ? null : Moves.getByName(info.id());
         var name = replacement == null ? original.call(move) : replacement.getDisplayName();
+        if (ArenaRules.of(session.player).skillsOnly()) return name.append(" ∞");
         return name.append(" " + move.getCurrentPp() + "/" + move.getMaxPp());
     }
 }

@@ -218,6 +218,9 @@ public final class TrialWaystones {
 
     @SubscribeEvent
     public static void protectAnchor(BlockEvent.BreakEvent event) {
+        if(event.getPlayer().isCreative()){
+            return;
+        }
         if (event.getLevel() instanceof Level level && anchor(level, event.getPos())) event.setCanceled(true);
     }
 

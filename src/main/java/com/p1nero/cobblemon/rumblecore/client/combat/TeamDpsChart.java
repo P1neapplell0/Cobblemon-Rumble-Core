@@ -19,34 +19,37 @@ final class TeamDpsChart {
 
     private TeamDpsChart() {}
 
-    static Legend layoutLegend(Font font, BattleReport report, int width) {
+    static Legend layoutLegend(Font font, BattleReport report, int width, net.minecraft.nbt.CompoundTag deaths) {
         List<Label> labels = new ArrayList<>();
         int x = 0, y = 0;
         for (int index = 0; index < report.players().size(); index++) {
             String name = report.players().get(index).name();
-            int nameWidth = width - 9;
+            if (deaths != null) name += " · " + net.minecraft.network.chat.Component.translatable("rumble.rules.deaths",
+                    deaths.getInt(report.players().get(index).id().toString())).getString();
+            int nameWidth = width - 13;
             if (font.width(name) > nameWidth) {
                 name = font.plainSubstrByWidth(name, Math.max(0, nameWidth - font.width("…"))) + "…";
             }
-            int labelWidth = 9 + font.width(name);
+            int labelWidth = 13 + font.width(name);
             if (x > 0 && x + labelWidth > width) {
                 x = 0;
                 y += ROW_HEIGHT;
             }
-            labels.add(new Label(name, x, y, color(index)));
+            labels.add(new Label(report.players().get(index).id(), name, x, y, color(index)));
             x += labelWidth + 10;
         }
         return new Legend(List.copyOf(labels), labels.isEmpty() ? 0 : y + ROW_HEIGHT);
     }
 
-    private record Label(String name, int x, int y, int color) {}
+    private record Label(java.util.UUID player, String name, int x, int y, int color) {}
 
     record Legend(List<Label> labels, int height) {
         void render(GuiGraphics g, Font font, int left, int top) {
             for (Label label : labels) {
                 int x = left + label.x(), y = top + label.y();
-                g.fill(x, y + 1, x + 6, y + 7, label.color());
-                g.drawString(font, label.name(), x + 9, y, OreTheme.TEXT);
+                g.fill(x, y, x + 10, y + 10, label.color());
+                FrontierConsole.playerFace(g, label.player(), x + 1, y + 1, 8);
+                g.drawString(font, label.name(), x + 13, y + 1, OreTheme.TEXT);
             }
         }
     }

@@ -263,3 +263,12 @@ val frontierPresetDataCheck by tasks.registering(JavaExec::class) {
 }
 
 tasks.named("check") { dependsOn(frontierPresetDataCheck) }
+
+val teamPerformanceCheck by tasks.registering(JavaExec::class) {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.p1nero.cobblemon.rumblecore.combat.arena.TeamPerformanceCheck")
+}
+
+tasks.named("check") { dependsOn(teamPerformanceCheck) }

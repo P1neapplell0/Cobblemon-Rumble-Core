@@ -12,6 +12,8 @@ import com.p1nero.cobblemon.rumblecore.CobblemonRumbleCore;
 import com.p1nero.cobblemon.rumblecore.client.ui.ore.TrialPortraits;
 import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaIntro;
 import com.p1nero.cobblemon.rumblecore.gym.GymStory;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,7 +110,9 @@ public final class ArenaIntroOverlay {
             active = null;
             return;
         }
-        if (client.level != null && scene.level != client.level) scene.createModels(client.level);
+        // Entity construction and the first renderer/texture lookup have a frame budget of one portrait.
+        // Keep these display-only entities across the dimension transition so arrival never rebuilds the lineup.
+        if (client.level != null) scene.prepareNext(graphics, client.level);
 
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
@@ -116,8 +120,7 @@ public final class ArenaIntroOverlay {
         float entranceLeft = ease((elapsed - 100) / 730f);
         float entranceRight = ease((elapsed - 290) / 730f);
         boolean fight = elapsed >= 4_320;
-        boolean rosterIntro = scene.packet.left().isPlayer() && scene.packet.right().isPlayer()
-                && !scene.packet.leftSupport().isEmpty() && !scene.packet.rightSupport().isEmpty();
+        boolean rosterIntro = scene.frontier;
         float exit = ease((elapsed - 4_870) / 530f);
         graphics.flush();
         graphics.pose().pushPose();
@@ -129,8 +132,9 @@ public final class ArenaIntroOverlay {
             backdrop(graphics, scene.packet.left(), width, height, false, entranceLeft);
             backdrop(graphics, scene.packet.right(), width, height, true, entranceRight);
             if (rosterIntro) {
-                drawFrontier(graphics, scene.faces, scene.packet.leftSupport(), width, height, entranceLeft, exit, elapsed, 1);
-                drawFrontier(graphics, scene.faces, scene.packet.rightSupport(), width, height, entranceRight, exit, elapsed, -1);
+                drawFrontier(graphics, scene.faces, scene.packet.leftSupport(), scene.prepared, width, height, entranceLeft, exit, elapsed, 1);
+                drawFrontier(graphics, scene.faces, scene.packet.rightSupport(), scene.prepared - scene.packet.leftSupport().size(),
+                        width, height, entranceRight, exit, elapsed, -1);
             } else {
                 drawLineup(graphics, scene.left, scene.leftSupport, 0, middle, height, entranceLeft, exit, elapsed, 1);
                 drawLineup(graphics, scene.right, scene.rightSupport, middle, width, height, entranceRight, exit, elapsed, -1);
@@ -242,15 +246,17 @@ public final class ArenaIntroOverlay {
         float radiusX = scale * .38f;
         graphics.enableScissor(minX, 3, maxX, height - 3);
         try {
-            for (int y = -radiusY; y <= radiusY; y++) {
-                for (int layer = 3; layer >= 1; layer--) {
-                    float edge = y / (radiusY * (layer + 1) / 4f);
-                    if (Math.abs(edge) >= 1) continue;
-                    int span = Math.round(radiusX * (layer + 1) / 4 * Mth.sqrt(1 - edge * edge));
-                    int centerX = Math.round(x);
-                    graphics.fill(centerX - span, centerY + y, centerX + span + 1, centerY + y + 1, 0x35050710);
+            graphics.drawManaged(() -> {
+                for (int y = -radiusY; y <= radiusY; y++) {
+                    for (int layer = 3; layer >= 1; layer--) {
+                        float edge = y / (radiusY * (layer + 1) / 4f);
+                        if (Math.abs(edge) >= 1) continue;
+                        int span = Math.round(radiusX * (layer + 1) / 4 * Mth.sqrt(1 - edge * edge));
+                        int centerX = Math.round(x);
+                        graphics.fill(centerX - span, centerY + y, centerX + span + 1, centerY + y + 1, 0x35050710);
+                    }
                 }
-            }
+            });
         } finally {
             graphics.disableScissor();
         }
@@ -261,7 +267,7 @@ public final class ArenaIntroOverlay {
         return Math.round(width * (.5f - (row / height - .5f) * .17f));
     }
 
-    private static void drawFrontier(GuiGraphics g, TrialPortraits faces, List<ArenaIntro.Portrait> picks,
+    private static void drawFrontier(GuiGraphics g, TrialPortraits faces, List<ArenaIntro.Portrait> picks, int prepared,
                                      int width, int height, float entrance, float exit, long elapsed, int direction) {
         if (entrance <= 0) return;
         boolean left = direction > 0;
@@ -275,17 +281,20 @@ public final class ArenaIntroOverlay {
             int y = top + i * stride;
             int inner = frontierSeam(width, height, y + rowH / 2f) - direction * gutter + shift;
             int x = left ? inner - columnWidth : inner;
-            for (int line = 0; line < rowH; line++) {
-                int skew = frontierSeam(width, height, y + line) - frontierSeam(width, height, y + rowH / 2f);
-                int from = x + skew, to = from + columnWidth;
-                int fill = line == 0 || line == rowH - 1 ? accent : left ? 0xe01a4359 : 0xe04e2845;
-                g.fill(from, y + line, to, y + line + 1, fill);
-                g.fill(left ? to - 2 : from, y + line, left ? to : from + 2, y + line + 1, accent);
-            }
+            // Batch the slanted panel's scanlines before drawing its portrait and labels.
+            g.drawManaged(() -> {
+                for (int line = 0; line < rowH; line++) {
+                    int skew = frontierSeam(width, height, y + line) - frontierSeam(width, height, y + rowH / 2f);
+                    int from = x + skew, to = from + columnWidth;
+                    int fill = line == 0 || line == rowH - 1 ? accent : left ? 0xe01a4359 : 0xe04e2845;
+                    g.fill(from, y + line, to, y + line + 1, fill);
+                    g.fill(left ? to - 2 : from, y + line, left ? to : from + 2, y + line + 1, accent);
+                }
+            });
             int size = Math.min(rowH - 8, columnWidth / 3), faceX = left ? x + 13 : x + columnWidth - 13 - size;
             int faceY = y + (rowH - size) / 2;
             var pick = i < picks.size() ? picks.get(i) : null;
-            if (size >= 5 && (pick == null || !FrontierConsole.partyFace(g, faces, pick.species(), Set.copyOf(pick.aspects()),
+            if (size >= 5 && (pick == null || i >= prepared || !FrontierConsole.partyFace(g, faces, pick.species(), Set.copyOf(pick.aspects()),
                     faceX, faceY, size, elapsed / 50f % 1, !left, accent))) {
                 FrontierConsole.placeholder(g, font, faceX, faceY, size);
             }
@@ -418,28 +427,45 @@ public final class ArenaIntroOverlay {
         final ArenaIntro.Start packet;
         final long startedAt;
         long readyAt, finishAt;
-        ClientLevel level;
         LivingEntity left, right;
-        List<LivingEntity> leftSupport = List.of();
-        List<LivingEntity> rightSupport = List.of();
+        final List<LivingEntity> leftSupport, rightSupport;
         final TrialPortraits faces = new TrialPortraits();
+        final boolean frontier;
+        final List<ArenaIntro.Portrait> portraits = new ArrayList<>();
+        int prepared;
         boolean cried, faceOffSound, fightSound;
 
         Scene(ArenaIntro.Start packet, long startedAt) {
             this.packet = packet;
             this.startedAt = startedAt;
+            leftSupport = new ArrayList<>(Collections.nCopies(packet.leftSupport().size(), null));
+            rightSupport = new ArrayList<>(Collections.nCopies(packet.rightSupport().size(), null));
+            frontier = packet.left().isPlayer() && packet.right().isPlayer()
+                    && !packet.leftSupport().isEmpty() && !packet.rightSupport().isEmpty();
+            if (!frontier) {
+                portraits.add(packet.left());
+                portraits.add(packet.right());
+            }
+            portraits.addAll(packet.leftSupport());
+            portraits.addAll(packet.rightSupport());
         }
 
-        void createModels(ClientLevel level) {
-            this.level = level;
-            boolean frontier = packet.left().isPlayer() && packet.right().isPlayer()
-                    && !packet.leftSupport().isEmpty() && !packet.rightSupport().isEmpty();
-            left = frontier ? null : create(packet.left(), level);
-            right = frontier ? null : create(packet.right(), level);
-            if (!frontier) {
-                leftSupport = packet.leftSupport().stream().map(portrait -> create(portrait, level)).toList();
-                rightSupport = packet.rightSupport().stream().map(portrait -> create(portrait, level)).toList();
+        void prepareNext(GuiGraphics graphics, ClientLevel level) {
+            if (prepared >= portraits.size()) return;
+            int index = prepared++;
+            var portrait = portraits.get(index);
+            if (frontier) {
+                // Run the same face renderer as the draft lineup, clipped outside the visible viewport.
+                faces.drawFace(graphics, portrait.species(), Set.copyOf(portrait.aspects()), -32, -32, 21, 0,
+                        index >= packet.leftSupport().size());
+                return;
             }
+            var model = create(portrait, level);
+            if (model != null) renderModel(graphics, model, -32, -32, -31, -31, -32, -32, 1, 0, 180, 1);
+            if (index == 0) left = model;
+            else if (index == 1) right = model;
+            else if (index < 2 + packet.leftSupport().size()) leftSupport.set(index - 2, model);
+            else rightSupport.set(index - 2 - leftSupport.size(), model);
         }
 
         void cry(Minecraft client, long elapsed) {

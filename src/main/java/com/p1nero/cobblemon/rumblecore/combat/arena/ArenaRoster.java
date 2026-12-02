@@ -35,10 +35,15 @@ public final class ArenaRoster {
         return details.toString();
     }
 
-    static CompoundTag pokemon(Pokemon pokemon) {
+    static CompoundTag portrait(Pokemon pokemon) {
         var entry = new CompoundTag();
         entry.putString("species", pokemon.getSpecies().getResourceIdentifier().toString());
         entry.putString("aspects", String.join(",", pokemon.getAspects().stream().filter(aspect -> aspect.length() <= 96).sorted().limit(10).toList()));
+        return entry;
+    }
+
+    static CompoundTag pokemon(Pokemon pokemon) {
+        var entry = portrait(pokemon);
         entry.putInt("level", pokemon.getLevel());
         entry.putString("nature", pokemon.getNature().getDisplayName());
         entry.putString("ability", pokemon.getAbility().getDisplayName());

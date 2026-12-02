@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface RealtimeMeleeCastAccess {
     @Accessor("s") Smash.Session rumble$session();
     @Accessor("m") MoveInfo rumble$info();
+    @Accessor("clashed") boolean rumble$clashed();
     @Invoker("alive") boolean rumble$alive();
     @Invoker("single") boolean rumble$single();
 }

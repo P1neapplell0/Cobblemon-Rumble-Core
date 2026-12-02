@@ -134,7 +134,8 @@ public final class ArenaMatch extends InstanceSession {
     private boolean admittedSpectators;
     private static TeamGame creatingTeamGame;
     private final TeamGame teamGame = creatingTeamGame;
-    public record TeamEntry(int side, List<Pokemon> roster, String botName) {
+    public record TeamEntry(int side, List<Pokemon> roster, String botName, boolean hard) {
+        public TeamEntry(int side, List<Pokemon> roster, String botName) { this(side, roster, botName, false); }
         public boolean bot() { return botName != null; }
     }
     private record TeamGame(Map<UUID, TeamEntry> entries, int minutes, List<UUID> spectators, Consumer<Integer> result,
@@ -143,6 +144,9 @@ public final class ArenaMatch extends InstanceSession {
     private final Map<UUID, Integer> respawn = new HashMap<>();
     private final Map<UUID, Integer> teamRecall = new HashMap<>();
     private int teamResultAt, teamWinner;
+    private final TeamPerformance performance = new TeamPerformance();
+    private final Map<UUID, Integer> pokemonDeaths = new HashMap<>();
+    private ExitReason reportReason;
     private final int[] teamScore = new int[2];
     private int teamDeadline, lastTeamSecond = -1;
     private final Map<UUID, ArenaPackets.Opponents> opponents = new HashMap<>();
@@ -168,7 +172,7 @@ public final class ArenaMatch extends InstanceSession {
     private Fighter a, b;
     private final List<Trainer> trainers = new ArrayList<>();
     private Integer introAt;
-    private int battleGate, trainerResultAt, gymPreviewUntil;
+    private int battleGate, trainerResultAt;
     private final GymReplacements gymReplacements = new GymReplacements();
     private boolean pvpResultAnnounced, frontierCombatStarted;
     private boolean frontierResolved;
@@ -297,7 +301,19 @@ public final class ArenaMatch extends InstanceSession {
         return teamGame != null && player.getUUID().equals(teamGame.observerHost()) && player.serverLevel() == getLevel();
     }
 
-    public boolean gymPreviewActive() { return gymPreviewUntil != 0; }
+    private boolean showTeamReport() {
+        return teamGame != null ? !teamGame.practiceDuel() && frontierResolved && frontierCombatStarted
+                : partyBattle() && getStartingTeam().size() > 1;
+    }
+
+    public static void exitReport(ServerPlayer player, UUID id) {
+        if (!(InstanceApi.find(player.serverLevel()).orElse(null) instanceof ArenaMatch match) || !id.equals(match.getId())
+                || match.getState() != State.ENDING || match.reportReason == null) return;
+        if (FrontierSpectators.isWatching(player, match)) { FrontierSpectators.leaveReport(player); return; }
+        var member = match.getMembers().get(player.getUUID());
+        if (member != null) InstanceManager.get(player.server).leave(player,
+                member.pendingExit == null ? match.reportReason : member.pendingExit, true);
+    }
 
     @Override public Map<UUID, String> snapshotPlayerDetails() {
         var details = new LinkedHashMap<>(departedRosters);
@@ -310,7 +326,7 @@ public final class ArenaMatch extends InstanceSession {
     @Override public boolean showDefaultResult() { return false; }
     @Override public boolean showDefaultBattleReport() { return false; }
     @Override public boolean showStatusHud() { return partyBattle() && (getState() == State.WAITING || getState() == State.PREPARING); }
-    @Override public int resultDelayTicks() { return gymPreviewActive() ? 0 : 75; }
+    @Override public int resultDelayTicks() { return showTeamReport() ? 600 : 75; }
 
     public boolean musicActive(ServerPlayer player) {
         return getState() == State.ACTIVE && getLevel() == player.serverLevel()
@@ -640,7 +656,11 @@ public final class ArenaMatch extends InstanceSession {
             }
             int[] lanes = new int[2];
             for (var entry : match.teamGame.entries().entrySet()) {
-                int side = entry.getValue().side();
+                var participant = server.getPlayerList().getPlayer(entry.getKey());
+                var seat = entry.getValue();
+                int side = seat.side();
+                String name = seat.bot() ? seat.botName() : participant == null ? "?" : participant.getGameProfile().getName();
+                match.performance.add(entry.getKey(), name, side, seat.bot(), ArenaRoster.portrait(seat.roster().getFirst()));
                 var pos = frontierSpawn(side, lanes[side]++);
                 if (entry.getValue().bot()) {
                     match.practiceBots.put(entry.getKey(), new PracticeBot(entry.getValue(), pos));
@@ -753,7 +773,7 @@ public final class ArenaMatch extends InstanceSession {
         if (health != null) health.addTransientModifier(new AttributeModifier(
                 PrologueWorld.id("legendary_boss_health"), 1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         body.setHealth(body.getMaxHealth());
-        Brawl.train(body, Brawl.Difficulty.HARD);
+        Brawl.train(body, ArenaRules.npcDifficulty(body, Brawl.Difficulty.HARD));
     }
 
     private static Vec3 frontierSpawn(int side, int index) {
@@ -898,7 +918,7 @@ public final class ArenaMatch extends InstanceSession {
                 if (GimmickCinematics.start(body, npc, null, GimmickCinematics.Kind.MEGA_EVOLUTION,
                         () -> finishMega(sent, difficulty))) return;
                 MegaCombat.begin(level, body);
-            } else Brawl.train(body, difficulty);
+            } else Brawl.train(body, ArenaRules.npcDifficulty(body, difficulty));
         }
 
         private void finishMega(PokemonEntity expected, Brawl.Difficulty difficulty) {
@@ -906,7 +926,7 @@ public final class ArenaMatch extends InstanceSession {
             megaAt = 0;
             MegaCombat.evolve(body);
             body.setNoAi(false);
-            Brawl.train(body, difficulty);
+            Brawl.train(body, ArenaRules.npcDifficulty(body, difficulty));
         }
 
         void recallActive(int now) {
@@ -1013,6 +1033,7 @@ public final class ArenaMatch extends InstanceSession {
         }
 
         boolean hasReserve() { return roster.stream().anyMatch(p -> !p.isFainted()); }
+        int lastCountedKo = -1;
         boolean knockedOut() { return body != null && current() != null && current().isFainted(); }
 
         void writeBackHealth() {
@@ -1285,8 +1306,10 @@ public final class ArenaMatch extends InstanceSession {
         return match != null && match.cinema != null && match.cinema.actors.containsKey(pokemon);
     }
 
-    public static boolean cinemaActorDisallowsBrawl(PokemonEntity pokemon) {
-        return isCinemaActor(pokemon);
+    public static boolean usesCustomBattleAi(PokemonEntity pokemon) {
+        var match = group(pokemon);
+        return match != null && (match.cinema != null && match.cinema.actors.containsKey(pokemon)
+                || match.practiceBots.values().stream().anyMatch(bot -> bot.body == pokemon));
     }
 
     public static void cinemaPlayerHit(LivingEntity target, DamageSource source, float damage) {
@@ -1301,6 +1324,8 @@ public final class ArenaMatch extends InstanceSession {
     @SubscribeEvent
     public static void cinemaActorDamaged(LivingDamageEvent.Post event) {
         cinemaPlayerHit(event.getEntity(), event.getSource(), event.getNewDamage());
+        if (event.getEntity() instanceof PokemonEntity pokemon && Smash.sessionOf(pokemon) == null)
+            recordTeamDamage(pokemon, event.getSource(), event.getNewDamage() * pokemon.getPokemon().getMaxHealth() / Math.max(1, pokemon.getMaxHealth()));
     }
 
     public boolean cinemaRewardEligible(UUID id) {
@@ -1472,16 +1497,45 @@ public final class ArenaMatch extends InstanceSession {
         final TeamEntry entry;
         final Vec3 spawn;
         int index, respawnAt, removeAt;
-        boolean knockedOut;
+        boolean knockedOut, megaUsed;
+        long megaReady;
         PokemonEntity body;
         CinemaAi ai;
 
         PracticeBot(TeamEntry entry, Vec3 spawn) { this.entry = entry; this.spawn = spawn; }
         Pokemon current() { return index < entry.roster().size() ? entry.roster().get(index) : null; }
         void discardBody() {
-            if (body != null) body.discard();
+            if (body != null) {
+                RealtimeProtection.endMega(body);
+                body.discard();
+            }
             body = null;
             ai = null;
+            megaReady = 0;
+        }
+    }
+
+    private UUID participant(Entity actor) {
+        if (actor instanceof net.minecraft.world.entity.projectile.Projectile projectile) actor = projectile.getOwner();
+        for (var e : practiceBots.entrySet()) if (actor != null && e.getValue().body == actor) return e.getKey();
+        for (var e : team.entrySet()) if (actor != null && (e.getValue().player == actor || e.getValue().body == actor)) return e.getKey();
+        var fighter = combatant(actor);
+        return fighter == null ? null : fighter.player.getUUID();
+    }
+
+    public static void recordTeamDamage(PokemonEntity victim, DamageSource source, double hp) {
+        if (!(victim.level() instanceof ServerLevel level) || !(InstanceApi.find(level).orElse(null) instanceof ArenaMatch match)
+                || match.teamGame == null || !match.fighting) return;
+        match.performance.damage(match.participant(source.getEntity() == null ? source.getDirectEntity() : source.getEntity()),
+                match.participant(victim), hp, level.getGameTime());
+    }
+
+    private void recordTeamKo(PokemonEntity victim, UUID id) {
+        var source = getLevel().getEntity(RealtimeKnockout.attackerId(victim));
+        var cue = performance.knockout(participant(source), id, getLevel().getGameTime());
+        if (cue != null && !teamGame.practiceDuel()) {
+            var packet = new ArenaPackets.KillFeed(getDimension().location(), cue);
+            for (var viewer : getLevel().players()) PacketDistributor.sendToPlayer(viewer, packet);
         }
     }
 
@@ -1504,6 +1558,7 @@ public final class ArenaMatch extends InstanceSession {
             if (mon == null) continue;
             if (bot.body != null && (bot.knockedOut || mon.isFainted() || !bot.body.isAlive())) {
                 if (bot.removeAt == 0) {
+                    recordTeamKo(bot.body, participant(bot.body));
                     teamScore[1 - side]++;
                     bot.removeAt = now + RealtimeKnockout.FLIGHT_TICKS;
                     bot.respawnAt = now + 100;
@@ -1532,7 +1587,21 @@ public final class ArenaMatch extends InstanceSession {
                     return kotlin.Unit.INSTANCE;
                 });
                 if (bot.body == null) throw new IllegalStateException("Could not send in Frontier practice bot");
-                bot.ai = new CinemaAi(bot.body, true);
+                if (!bot.megaUsed && MegaCombat.canMega(mon)) {
+                    bot.megaUsed = true;
+                    bot.megaReady = getLevel().getGameTime() + RealtimeProtection.MEGA_TICKS;
+                    bot.body.setNoAi(true);
+                    bot.body.getNavigation().stop();
+                    MegaCombat.begin(getLevel(), bot.body);
+                }
+            }
+            if (bot.megaReady != 0 && getLevel().getGameTime() >= bot.megaReady) {
+                bot.megaReady = 0;
+                MegaCombat.evolve(bot.body);
+                bot.body.setNoAi(false);
+            }
+            if (bot.megaReady == 0 && bot.ai == null) {
+                bot.ai = new CinemaAi(bot.body, true, bot.entry.hard());
             }
             standing[side] = true;
         }
@@ -1580,6 +1649,7 @@ public final class ArenaMatch extends InstanceSession {
             UUID id = fighter.player.getUUID();
             int side = side(fighter);
             if (!respawn.containsKey(id) && fighter.current().isFainted()) {
+                recordTeamKo(fighter.body, id);
                 teamScore[1 - side]++;
                 respawn.put(id, timed ? now + 100 : Integer.MAX_VALUE);
                 teamRecall.put(id, now + RealtimeKnockout.FLIGHT_TICKS);
@@ -1669,7 +1739,7 @@ public final class ArenaMatch extends InstanceSession {
         teamGame.result().accept(teamWinner);
         for (var fighter : team.values()) if (!gone(fighter)) fighter.player.sendSystemMessage(Component.translatable(
                 teamWinner < 0 ? "rumble.frontier.team_draw" : teamWinner == side(fighter) ? "rumble.frontier.team_win" : "rumble.frontier.team_loss"));
-        manager.end(this, teamWinner < 0 ? ExitReason.DEFEAT : ExitReason.VICTORY, true);
+        manager.end(this, teamWinner < 0 ? ExitReason.DEFEAT : ExitReason.VICTORY, !showTeamReport());
     }
 
     private void tickFrontier(InstanceManager manager) {
@@ -1839,18 +1909,6 @@ public final class ArenaMatch extends InstanceSession {
         if (trainerResultAt != 0) {
             tickKnockoutRecall(now);
             if (now >= trainerResultAt) {
-                if (leader != null && getStartingTeam().size() > 1) {
-                    if (gymPreviewUntil == 0) {
-                        gymPreviewUntil = now + 100;
-                        var preview = new ArenaPackets.GymReport(getDimension().location(), getBattleStatistics().snapshot().toTag());
-                        for (var fighter : team.values()) if (!gone(fighter)) {
-                            if (Smash.active(fighter.player)) Smash.end(fighter.player, null, false);
-                            PacketDistributor.sendToPlayer(fighter.player, preview);
-                        }
-                        return;
-                    }
-                    if (now < gymPreviewUntil) return;
-                }
                 trainers.forEach(t -> t.result(trainerWon));
                 trainerResolved = true;
                 if (!trainerWon) manager.end(this, ExitReason.DEFEAT, false);
@@ -1927,7 +1985,14 @@ public final class ArenaMatch extends InstanceSession {
     private boolean playPendingKnockouts(int now) {
         if (now < knockoutUntil) return true;
         var defeated = new ArrayList<PokemonEntity>();
-        for (var f : knockoutFighters()) if (f.knockedOut()) defeated.add(f.body);
+        for (var f : knockoutFighters()) if (f.knockedOut()) {
+            // Count each defeated body, not just the one chosen for the KO camera. This also covers status KOs.
+            if (partyBattle() && f.lastCountedKo != f.body.getId()) {
+                f.lastCountedKo = f.body.getId();
+                pokemonDeaths.merge(f.player.getUUID(), 1, Integer::sum);
+            }
+            defeated.add(f.body);
+        }
         for (var t : trainers) if (t.body != null && (t.knockedOut || !CinemaBattle.alive(t.body))) defeated.add(t.body);
         for (var foe : wildFoes) if (!CinemaBattle.alive(foe) || WildCapture.stunned(foe)) defeated.add(foe);
         if (cinema != null) for (var foe : cinema.actors.keySet()) if (!CinemaBattle.alive(foe)) defeated.add(foe);
@@ -2211,7 +2276,10 @@ public final class ArenaMatch extends InstanceSession {
             if (match.getLevel() != null) {
                 var server = match.getLevel().getServer();
                 FrontierRooms.endLive(server, match);
-                FrontierSpectators.end(server, match);
+                if (match.showTeamReport() && (event.getReason() == ExitReason.VICTORY || event.getReason() == ExitReason.DEFEAT
+                        || event.getReason() == ExitReason.TIME_LIMIT || event.getReason() == ExitReason.TEAM_DEATH_LIMIT)) {
+                    match.reportReason = event.getReason();
+                } else FrontierSpectators.end(server, match);
             }
             if (match.teamClock != null) match.teamClock.removeAllPlayers();
             if (match.teamGame != null && !match.frontierResolved) {
@@ -2228,6 +2296,16 @@ public final class ArenaMatch extends InstanceSession {
             match.clean(match.a);
             match.clean(match.b);
             match.team.values().forEach(match::clean);
+            if (match.reportReason != null) {
+                var report = match.teamGame != null ? match.performance.report(match.teamWinner, match.teamScore)
+                        : match.getBattleStatistics().snapshot().toTag();
+                report.putUUID("room", match.getId());
+                var deaths = new CompoundTag();
+                match.pokemonDeaths.forEach((id, count) -> deaths.putInt(id.toString(), count));
+                report.put("deaths", deaths);
+                var packet = new ArenaPackets.GymReport(match.getDimension().location(), report);
+                for (var viewer : match.getLevel().players()) PacketDistributor.sendToPlayer(viewer, packet);
+            }
             if (match.cinema != null) match.cinema.clean();
             match.practiceBots.values().forEach(PracticeBot::discardBody);
             for (var foe : match.wildFoes) if (!foe.isRemoved()) foe.discard();
@@ -2420,8 +2498,8 @@ public final class ArenaMatch extends InstanceSession {
         if (match == null || !match.fighting || match.b != null || match.capturePhase
                 || match.trainerResultAt != 0 || !entity.isAlive() || entity.isNoAi()) return 0;
         if (match.cinema != null) return 0;
-        if (match.trainerOf(entity) != null && match.leader != null) return match.hardLeader ? 2 : 1;
-        if (match.wildFoes.contains(entity) && match.legendary != null) return 2;
+        if (match.trainerOf(entity) != null && match.leader != null) return ArenaRules.of(entity).hard() ? 2 : 1;
+        if (match.wildFoes.contains(entity) && match.legendary != null) return ArenaRules.of(entity).hard() ? 2 : 1;
         return 0;
     }
 
@@ -2641,7 +2719,7 @@ public final class ArenaMatch extends InstanceSession {
         var source = event.getSource().getEntity();
         if (source == null) return;
         var attacker = source instanceof ServerPlayer player ? Smash.session(player) : Smash.sessionOf(source);
-        if (attacker == null || group(attacker.player) != group(foe) || !ArenaDefense.guards(foe, attacker)) return;
+        if (attacker == null || !ArenaDefense.blocksReaction(foe, attacker)) return;
         event.setAmount(event.getAmount() * .4f);
     }
 

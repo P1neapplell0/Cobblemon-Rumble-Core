@@ -1,14 +1,11 @@
 package com.p1nero.cobblemon.rumblecore.mixin.custom_instances;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaMatch;
 import com.p1nero.misc.custom_instances.instance.InstanceManager;
 import com.p1nero.misc.custom_instances.instance.InstanceSession;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,11 +26,5 @@ abstract class GymInstanceRules {
             if (!player.isSpectator()) player.setGameMode(GameType.SPECTATOR);
             ci.cancel();
         }
-    }
-
-    @WrapOperation(method = "tickSession", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, target =
-            "Lcom/p1nero/misc/custom_instances/instance/InstanceSession;elapsedTicks:J"))
-    private void rumble$freezeResultTime(InstanceSession session, long ticks, Operation<Void> original) {
-        if (!(session instanceof ArenaMatch match) || !match.gymPreviewActive()) original.call(session, ticks);
     }
 }

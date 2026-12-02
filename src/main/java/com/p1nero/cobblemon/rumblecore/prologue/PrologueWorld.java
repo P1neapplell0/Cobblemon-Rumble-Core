@@ -68,6 +68,9 @@ public final class PrologueWorld {
 
     @SubscribeEvent
     public static void protectHallBlocks(BlockEvent.BreakEvent event) {
+        if(event.getPlayer().isCreative()) {
+            return;
+        }
         if (event.getLevel() instanceof ServerLevel level && GYMS.equals(level.dimension())) event.setCanceled(true);
     }
 

@@ -1,6 +1,8 @@
 package com.p1nero.cobblemon.rumblecore.client.ui.ore;
 
 import net.minecraft.client.Minecraft;
+import org.arcadia.arc_quest.client.hud.style.OreUiRenderer;
+import org.arcadia.arc_quest.client.hud.style.OreUiRenderer.Action;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -49,6 +51,16 @@ public final class OreTheme {
             g.drawCenteredString(font, font.substrByWidth(label, Math.max(1, w - 4)).getString(), x + w / 2,
                     y + (h - 8) / 2, enabled ? TEXT : MUTED);
         }
+    }
+
+    /** Match the room form's OreUI anchor and popup rows in externally owned screens. */
+    public static Button roomOption(int x, int y, int w, int h, Component label, boolean selected, Button.OnPress press) {
+        return new Button(x, y, w, h, label, press, narration -> narration.get()) {
+            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float partialTick) {
+                OreUiRenderer.labeledButton(g, Minecraft.getInstance().font, getMessage(), getX(), getY(), getWidth(), getHeight(),
+                        selected ? Action.PRIMARY : Action.SECONDARY, isHoveredOrFocused(), active, 1, 0xffa5a6a5);
+            }
+        };
     }
 
     public static Button action(int x, int y, int w, int h, Component label, boolean primary, Button.OnPress press) {

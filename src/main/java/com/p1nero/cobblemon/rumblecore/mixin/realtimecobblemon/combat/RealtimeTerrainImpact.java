@@ -1,10 +1,11 @@
 package com.p1nero.cobblemon.rumblecore.mixin.realtimecobblemon.combat;
 
 import com.johnn.realtimecobblemon.Smash;
-import com.johnn.realtimecobblemon.MoveCombat;
+import com.johnn.realtimecobblemon.moves.Clash;
+import net.minecraft.server.level.ServerLevel;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.johnn.realtimecobblemon.moves.MoveEngine;
 import com.p1nero.cobblemon.rumblecore.combat.RealtimeWorldInteractions;
-import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,28 +36,30 @@ abstract class RealtimeTerrainImpact {
     private static void rumble$shockwave(double radius, double max, int rings, @Coerce Object cast, Vec3 center,
                                          boolean dust, boolean water, Smash.Session session, double previous, CallbackInfo ci) {
         var access = (RealtimeMeleeCastAccess) cast;
-        if (radius != max / rings || !access.rumble$alive()) return;
+        if (!access.rumble$alive()) return;
+        if (RealtimeWorldInteractions.spreads(access.rumble$info())) {
+            // Apply once when the ring reaches its full radius.
+            if (radius == max) RealtimeWorldInteractions.burst(session, access.rumble$info(), center.add(0, .6, 0), radius);
+            return;
+        }
+        if (radius != max / rings) return;
         var start = center.add(0, .4, 0);
         var forward = session.player.getLookAngle().multiply(1, 0, 1).normalize().add(0, -.25, 0);
         RealtimeWorldInteractions.trace(session, access.rumble$info(), start, start.add(forward.scale(Math.min(5, max))), true);
     }
 
-    @Inject(method = "lambda$beam$24", at = @At(value = "FIELD", target =
-            "Lcom/johnn/realtimecobblemon/moves/MoveEngine$Cast;level:Lnet/minecraft/server/level/ServerLevel;", ordinal = 0))
-    private static void rumble$beam(@Coerce Object cast, Smash.Session session, LivingEntity target, MoveCombat.Beam ray,
-                                    boolean soundOnly, int pulse, float scale, CallbackInfo ci,
-                                    @Local(index = 7) Vec3 from, @Local(index = 8) Vec3 to) {
+    // RTC registers the actual span for every beam/stream here, including custom Looks and
+    // casts with no entity target. The fallback particle lambda only runs for some beams.
+    @WrapOperation(method = {"beam", "stream"}, at = @At(value = "INVOKE", target =
+            "Lcom/johnn/realtimecobblemon/moves/Clash;beam(Lnet/minecraft/server/level/ServerLevel;Lcom/johnn/realtimecobblemon/moves/Clash$Side;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/entity/LivingEntity;)V"))
+    private static void rumble$beamTerrain(ServerLevel level, Clash.Side side, Vec3 from, Vec3 end, LivingEntity target,
+                                          Operation<Void> original, @Coerce Object cast) {
+        original.call(level, side, from, end, target);
         var access = (RealtimeMeleeCastAccess) cast;
-        if (!soundOnly && pulse == 0 && access.rumble$alive()) RealtimeWorldInteractions.trace(session, access.rumble$info(), from, to.add(to.subtract(from).normalize().scale(.02)), false);
-    }
-
-    @Inject(method = "lambda$stream$26", at = @At(value = "FIELD", target =
-            "Lcom/johnn/realtimecobblemon/moves/MoveEngine$Cast;look:Lcom/johnn/realtimecobblemon/moves/Looks$Def;", ordinal = 0))
-    private static void rumble$stream(@Coerce Object cast, Smash.Session session, double range, int pulse, CallbackInfo ci,
-                                      @Local(index = 5) Vec3 direction, @Local(index = 6) Vec3 from) {
-        var access = (RealtimeMeleeCastAccess) cast;
-        if (pulse == 0 && access.rumble$alive())
-            RealtimeWorldInteractions.trace(session, access.rumble$info(), from, from.add(direction.scale(range)), false);
+        if (!access.rumble$clashed() && access.rumble$alive()) {
+            Vec3 contact = target == null ? end.add(end.subtract(from).normalize().scale(.02)) : end;
+            RealtimeWorldInteractions.beam(access.rumble$session(), access.rumble$info(), from, contact, side.size());
+        }
     }
 
 }
@@ -86,5 +89,15 @@ abstract class RealtimeProjectileTerrainImpact {
         var session = Smash.session(player);
         if (session != null) RealtimeWorldInteractions.trace(session, ball.move(), ball.pos(),
                 contact.add(contact.subtract(ball.pos()).normalize().scale(extension)), false);
+    }
+}
+
+/** RTC 1.0.3alpha.1 prevents hand-mining while controlling a Pokémon. Keep that ban for
+ * real clicks, but let other protection listeners decide our move's block change. */
+@Mixin(value = Smash.class, remap = false)
+abstract class RealtimeTerrainBreakGate {
+    @Inject(method = "onBreak", at = @At("HEAD"), cancellable = true)
+    private static void rumble$notHandMining(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event, CallbackInfo ci) {
+        if (RealtimeWorldInteractions.isTerrainQuery(event)) ci.cancel();
     }
 }

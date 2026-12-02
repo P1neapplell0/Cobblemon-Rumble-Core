@@ -150,6 +150,8 @@ public final class FrontierSpectators {
         return player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
     }
 
+    public static void leaveReport(ServerPlayer player) { tryRestore(player); }
+
     private static boolean tryRestore(ServerPlayer player) {
         try {
             return restore(player);

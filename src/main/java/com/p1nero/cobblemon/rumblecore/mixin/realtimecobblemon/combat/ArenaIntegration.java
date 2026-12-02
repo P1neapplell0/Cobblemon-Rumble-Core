@@ -35,9 +35,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
-import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -174,14 +172,6 @@ final class ArenaIntegration {
 
     @Mixin(value = Brawl.class, remap = false)
     static abstract class TrainerAI {
-        @ModifyConstant(method = "decide",
-                constant = @Constant(floatValue = .55f))
-        private static float rumble$prioritizeArenaMoves(float jabChance,
-                @Coerce Object foe, Smash.Session target,
-                ServerLevel level, double distance, long now) {
-            return ArenaMatch.inArena(target.player) == null ? jabChance : .14f;
-        }
-
         @Inject(method = "aggro", at = @At("HEAD"), cancellable = true)
         private static void rumble$passiveWildAggro(CallbackInfo ci) {
             // This scan is only for unsolicited wild aggro. Hits and trained arena foes provoke separately.
@@ -189,13 +179,13 @@ final class ArenaIntegration {
         }
 
         @Inject(method = "provoke", at = @At("HEAD"), cancellable = true)
-        private static void rumble$cinemaFaction(Smash.Session session, LivingEntity target, CallbackInfo ci) {
-            if (target instanceof PokemonEntity pokemon && ArenaMatch.cinemaActorDisallowsBrawl(pokemon)) ci.cancel();
+        private static void rumble$preserveCustomAi(Smash.Session session, LivingEntity target, CallbackInfo ci) {
+            if (target instanceof PokemonEntity pokemon && ArenaMatch.usesCustomBattleAi(pokemon)) ci.cancel();
         }
 
         @Inject(method = "valid", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;isAlive()Z"), cancellable = true)
-        private static void rumble$cinemaBrawlTarget(CallbackInfoReturnable<Smash.Session> cir, @Local PokemonEntity pokemon) {
-            if (ArenaMatch.cinemaActorDisallowsBrawl(pokemon)) cir.setReturnValue(null);
+        private static void rumble$ignoreCustomAiInBrawl(CallbackInfoReturnable<Smash.Session> cir, @Local PokemonEntity pokemon) {
+            if (ArenaMatch.usesCustomBattleAi(pokemon)) cir.setReturnValue(null);
         }
 
         @Inject(method = "tick", at = @At(value = "INVOKE", target =

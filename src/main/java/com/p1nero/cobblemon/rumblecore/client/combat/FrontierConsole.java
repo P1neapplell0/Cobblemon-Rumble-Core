@@ -178,8 +178,11 @@ final class FrontierConsole {
             g.fill(x, y, x + size, y + size, 0xff122131);
             return;
         }
+        playerFace(g, seat.getUUID("player"), x, y, size);
+    }
+
+    static void playerFace(GuiGraphics g, java.util.UUID id, int x, int y, int size) {
         var connection = Minecraft.getInstance().getConnection();
-        var id = seat.getUUID("player");
         var player = connection == null ? null : connection.getPlayerInfo(id);
         PlayerFaceRenderer.draw(g, player == null ? DefaultPlayerSkin.get(id) : player.getSkin(), x, y, size);
     }

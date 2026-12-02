@@ -1,5 +1,6 @@
 package com.p1nero.cobblemon.rumblecore.mixin.realtimecobblemon.combat;
 
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaRules;
 import com.johnn.realtimecobblemon.Eternamax;
 import com.johnn.realtimecobblemon.Smash;
 import com.johnn.realtimecobblemon.moves.Brawl;
@@ -27,7 +28,7 @@ final class PrologueCombatInput {
     static abstract class Light {
         @WrapMethod(method = "m1(Lnet/minecraft/server/level/ServerPlayer;Z)V")
         private static void rumble$practiceLight(ServerPlayer player, boolean launcher, Operation<Void> original) {
-            if (!PrologueTraining.allowCombat(player, Cue.ATTACK)) return;
+            if (ArenaRules.of(player).skillsOnly() || !PrologueTraining.allowCombat(player, Cue.ATTACK)) return;
             Smash.Session session = Smash.session(player);
             long before = session == null ? 0 : session.combat.lastM1;
             original.call(player, launcher);
@@ -39,10 +40,13 @@ final class PrologueCombatInput {
     static abstract class Heavy {
         @Inject(method = "heavyInput", at = @At("HEAD"), cancellable = true)
         private static void rumble$practiceCharge(ServerPlayer player, boolean held, CallbackInfo ci) {
-            if (held && !PrologueTraining.allowCombat(player, Cue.HEAVY)) ci.cancel();
+            if (ArenaRules.of(player).skillsOnly() || held && !PrologueTraining.allowCombat(player, Cue.HEAVY)) ci.cancel();
         }
 
-        @Inject(method = "fireHeavy", at = @At("TAIL"))
+        // RTC emits the swing before checking damage. A protected drill target can end the hit
+        // path early, but the player still released a fully charged heavy.
+        @Inject(method = "fireHeavy", at = @At(value = "INVOKE", target =
+                "Lcom/johnn/realtimecobblemon/moves/Anims;send(Lnet/minecraft/world/entity/Entity;I)V", shift = At.Shift.AFTER))
         private static void rumble$practiceHeavy(Smash.Session session, CallbackInfo ci) {
             PrologueTraining.performed(session.player, Cue.HEAVY, PrologueTraining.heavyRecovery());
         }
@@ -62,6 +66,10 @@ final class PrologueCombatInput {
         private static void rumble$practiceGuard(ServerPlayer player, boolean held, CallbackInfo ci) {
             if (held && !PrologueTraining.allowCombat(player, Cue.GUARD)) ci.cancel();
         }
+
+        // RTC 1.0.3alpha.1 stamps the next allowed dodge separately from the invulnerability window.
+        @org.spongepowered.asm.mixin.injection.ModifyConstant(method = "dodge", constant = @org.spongepowered.asm.mixin.injection.Constant(longValue = 24L))
+        private static long rumble$dodgeInterval(long interval) { return 18L; }
 
         @Inject(method = "dodge", at = @At("HEAD"), cancellable = true)
         private static void rumble$practiceDodge(ServerPlayer player, float strafe, float forward, CallbackInfo ci) {

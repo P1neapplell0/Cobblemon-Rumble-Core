@@ -28,6 +28,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
@@ -78,7 +79,8 @@ public final class PrologueTraining {
         int nextAt;
         int loadDeadline;
         boolean ready;
-        boolean resumeSpar;
+        Cue resumeAfterChallenge = Cue.MODE_EXIT;
+        boolean respawned;
         boolean authorizedWin;
         int moves;
 
@@ -146,7 +148,7 @@ public final class PrologueTraining {
         if (player == null) return;
         player.connection.teleport(player.getX(), player.getY(), player.getZ(), -90, 10);
         drill.loadDeadline = player.server.getTickCount() + 600;
-        drill.resumeSpar = PrologueStory.SPAR.equals(PrologueStory.phase(player));
+        drill.resumeAfterChallenge = PrologueStory.SPAR.equals(PrologueStory.phase(player)) ? Cue.SPAR : Cue.MODE_EXIT;
         if (!spawnPikachu(drill)) throw new IllegalStateException("Could not create the training Pokémon");
         PrologueStory.finish(player, PrologueStory.BRIEFING);
         sync(drill, player);
@@ -178,6 +180,7 @@ public final class PrologueTraining {
     }
 
     private static void tickDrill(Drill drill, ServerPlayer player) {
+        if (!player.isAlive()) return;
         int now = player.server.getTickCount();
         if (drill.cue == Cue.LOAD) {
             if (now >= drill.loadDeadline) InstanceManager.get(player.server).end(drill, ExitReason.ERROR, true);
@@ -224,21 +227,9 @@ public final class PrologueTraining {
                 || drill.cue == Cue.MODE_REENTER && drill.nextAt == 0;
         PokemonEntity partnerEntity = !waitingOutside || drill.partner == null ? null : drill.partner.getEntity();
         boolean lostPartner = waitingOutside && (partnerEntity == null || !partnerEntity.isAlive() || partnerEntity.level() != drill.getLevel());
-        if (drill.pikachu == null || !drill.pikachu.isAlive() || lostPartner
+        if (drill.respawned || drill.pikachu == null || !drill.pikachu.isAlive() || lostPartner
                 || battle == null && drill.cue != Cue.CHALLENGE && !waitingOutside) {
-            if (battle != null) Smash.end(player, null, true);
-            // A fainted partner or interrupted mode restarts practice in the same private room.
-            if (drill.partner != null) drill.partner.heal();
-            drill.partner = null;
-            drill.resumeSpar = drill.cue == Cue.SPAR;
-            drill.moves = 0;
-            if (!spawnPikachu(drill)) {
-                InstanceManager.get(player.server).end(drill, ExitReason.ERROR, true);
-                return;
-            }
-            Vec3 entry = Vec3.atBottomCenterOf(drill.getSpawn());
-            player.connection.teleport(entry.x, entry.y, entry.z, -90, 10);
-            step(drill, player, Cue.CHALLENGE);
+            retryLesson(drill, player);
             return;
         }
         if (drill.nextAt != 0) {
@@ -257,6 +248,53 @@ public final class PrologueTraining {
             if (drill.walked >= 3.5 && drill.jumped && player.onGround()) success(drill, player, 32);
         } else if (drill.cue == Cue.DODGE || drill.cue.defensive()) {
             tickGuard(drill, battle, now);
+        }
+    }
+
+    @SubscribeEvent
+    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!event.isEndConquered() && event.getEntity() instanceof ServerPlayer player) {
+            Drill drill = active(player);
+            if (drill != null) drill.respawned = true;
+        }
+    }
+
+    private static void retryLesson(Drill drill, ServerPlayer player) {
+        drill.respawned = false;
+        Cue checkpoint = drill.cue;
+        if (Smash.active(player)) Smash.end(player, null, false);
+        if (!spawnPikachu(drill)) {
+            InstanceManager.get(player.server).end(drill, ExitReason.ERROR, true);
+            return;
+        }
+        Vec3 entry = Vec3.atBottomCenterOf(drill.getSpawn());
+        player.connection.teleport(entry.x, entry.y, entry.z, -90, 10);
+        player.fallDistance = 0;
+        Pokemon partner = drill.partner;
+        if (checkpoint != Cue.CHALLENGE) drill.resumeAfterChallenge = checkpoint;
+        if (partner != null && checkpoint != Cue.CHALLENGE) {
+            partner.recall();
+            partner.heal();
+            var body = partner.sendOut(drill.getLevel(), entry, null, entity -> kotlin.Unit.INSTANCE);
+            // Re-entry is practised outside RTC, with the partner already on the field.
+            if (body != null && (checkpoint == Cue.MODE_REENTER || Smash.start(player, body) == null)) {
+                resumeLesson(drill, player, checkpoint);
+                return;
+            }
+        }
+        step(drill, player, Cue.CHALLENGE);
+    }
+
+    private static void resumeLesson(Drill drill, ServerPlayer player, Cue cue) {
+        if (cue == Cue.SPAR) startSpar(drill, player);
+        else {
+            if (cue == Cue.MOVEMENT) {
+                drill.previousPosition = player.position();
+                drill.previousOnGround = player.onGround();
+                drill.walked = 0;
+                drill.jumped = false;
+            }
+            step(drill, player, cue);
         }
     }
 
@@ -316,18 +354,9 @@ public final class PrologueTraining {
 
     private static void advance(Drill drill, ServerPlayer player) {
         switch (drill.cue) {
-            case CHALLENGE -> {
-                if (drill.resumeSpar) startSpar(drill, player);
-                else step(drill, player, Cue.MODE_EXIT);
-            }
+            case CHALLENGE -> resumeLesson(drill, player, drill.resumeAfterChallenge);
             case MODE_EXIT -> step(drill, player, Cue.MODE_REENTER);
-            case MODE_REENTER -> {
-                drill.previousPosition = player.position();
-                drill.previousOnGround = player.onGround();
-                drill.walked = 0;
-                drill.jumped = false;
-                step(drill, player, Cue.MOVEMENT);
-            }
+            case MODE_REENTER -> resumeLesson(drill, player, Cue.MOVEMENT);
             case MOVEMENT -> step(drill, player, Cue.LOCK);
             case LOCK -> step(drill, player, Cue.ATTACK);
             case ATTACK -> step(drill, player, Cue.HEAVY);
@@ -350,8 +379,8 @@ public final class PrologueTraining {
         drill.pikachu.setHealth(drill.pikachu.getMaxHealth());
         drill.pikachu.setNoAi(false);
         Brawl.train(drill.pikachu, Brawl.Difficulty.EASY);
-        Brawl.provoke(Smash.session(player), drill.pikachu);
         step(drill, player, Cue.SPAR);
+        Brawl.provoke(Smash.session(player), drill.pikachu);
     }
 
     private static void step(Drill drill, ServerPlayer player, Cue cue) {
@@ -446,6 +475,17 @@ public final class PrologueTraining {
     public static void performed(ServerPlayer player, Cue action, int recovery) {
         Drill drill = active(player);
         if (drill != null && drill.cue == action && drill.ready) success(drill, player, recovery);
+    }
+
+    /** Show contact with the protected practice target without applying real damage, stun or knockback. */
+    public static void practiceContact(Smash.Session battle, LivingEntity target) {
+        if (!target(target)) return;
+        Drill drill = active(battle.player);
+        if (drill == null || target != drill.pikachu || drill.cue != Cue.ATTACK && drill.cue != Cue.HEAVY) return;
+        var level = battle.player.serverLevel();
+        var center = target.getBoundingBox().getCenter();
+        level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, center.x, center.y, center.z, 7, .18, .12, .18, .1);
+        level.playSound(null, target, SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, .8F, 1.1F);
     }
 
     public static int heavyRecovery() { return Math.max(18, SmashConfig.get(SmashConfig.HEAVY_RECOVERY) + 2); }

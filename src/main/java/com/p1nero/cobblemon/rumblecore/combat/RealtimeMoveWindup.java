@@ -1,5 +1,6 @@
 package com.p1nero.cobblemon.rumblecore.combat;
 
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaTactics;
 import com.p1nero.cobblemon.rumblecore.combat.arena.GimmickCinematics;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.johnn.realtimecobblemon.MoveCombat;
@@ -14,7 +15,10 @@ import com.johnn.realtimecobblemon.moves.MoveStyle;
 import com.johnn.realtimecobblemon.moves.Pops;
 import com.johnn.realtimecobblemon.network.SmashPayloads;
 import com.p1nero.cobblemon.rumblecore.CobblemonRumbleCore;
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaAiMovement;
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaDefense;
 import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaMatch;
+import com.johnn.realtimecobblemon.moves.Clash;
 import com.p1nero.cobblemon.rumblecore.mixin.realtimecobblemon.combat.ConditionTimers;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -22,7 +26,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -76,6 +79,17 @@ public final class RealtimeMoveWindup {
         if (hit.active(entity)) return true;
         KNOCKBACKS.remove(entity);
         return false;
+    }
+
+    public static boolean npcActionBlocked(PokemonEntity pokemon) {
+        String status = Conditions.status(pokemon);
+        return crowdControlled(pokemon) || GimmickCinematics.locked(pokemon)
+                || Clash.locked(pokemon)
+                || "slp".equals(status) || "frz".equals(status);
+    }
+
+    public static boolean npcWindingUp(Entity entity) {
+        return entity instanceof PokemonEntity pokemon && NPC_PENDING_MOVES.containsKey(pokemon) && locked(pokemon);
     }
 
     /** Only hit-induced displacement is tracked; a normal jump or lunge does not lock casting. */
@@ -151,7 +165,7 @@ public final class RealtimeMoveWindup {
     /** Returns the duration to schedule the cast for, or zero if the cast was rejected. */
     public static int npcMove(PokemonEntity pokemon, ServerLevel level, long now, MoveInfo move) {
         // Shared windup gate; simulator practice AI accounts for its own move-slot PP.
-        if (npcCoolingDown(pokemon, now) || locked(pokemon) || crowdControlled(pokemon)) return 0;
+        if (npcCoolingDown(pokemon, now) || locked(pokemon) || npcActionBlocked(pokemon)) return 0;
         boolean melee = isMelee(move);
         int ticks = melee ? MELEE_TICKS : STANDARD_TICKS;
         LOCKS.put(pokemon, new Lock(level.dimension(), now + ticks));
@@ -173,6 +187,8 @@ public final class RealtimeMoveWindup {
     public static void npcReleased(PokemonEntity pokemon, long now) {
         MoveInfo move = NPC_PENDING_MOVES.remove(pokemon);
         if (move == null) return;
+        ArenaTactics.of(pokemon).released(move);
+        ArenaTactics.contactReleased(pokemon, move);
         LOCKS.remove(pokemon);
         int cooldown = MoveCombat.cooldownTicks(move.power(), move.pp(), move.isStatus(), SmashConfig.get(SmashConfig.COOLDOWN_SCALE));
         if (move.priority() > 0) cooldown = (int) (cooldown * 0.75);
@@ -192,8 +208,7 @@ public final class RealtimeMoveWindup {
     }
 
     private static void stopPokemon(PokemonEntity pokemon) {
-        pokemon.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
-        pokemon.getNavigation().stop();
+        ArenaAiMovement.stop(pokemon);
         stopMotion(pokemon);
     }
 
@@ -240,6 +255,6 @@ public final class RealtimeMoveWindup {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void preventKnockback(LivingKnockBackEvent event) {
-        if (locked(event.getEntity())) event.setCanceled(true);
+        if (locked(event.getEntity()) || ArenaDefense.receivingGuardChip(event.getEntity())) event.setCanceled(true);
     }
 }

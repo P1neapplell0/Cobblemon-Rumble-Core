@@ -84,11 +84,13 @@ public final class FrontierScreen extends Screen {
     private MoveTemplate inspectedMove;
     private ResourceLocation pendingSpeciesPick;
     private boolean generationsOpen;
-    private enum CreateMenu { MODE, RULE, TIME }
+    private enum CreateMenu { MODE, RULE, TIME, DIFFICULTY, BASIC }
     private CreateMenu createMenu;
+    private int menuX, menuY, menuWidth;
+    private UUID difficultyTarget;
     private enum CreateMode { DUEL, TEAMS, PRACTICE }
     private CreateMode createMode = CreateMode.DUEL;
-    private boolean createTimed = true;
+    private boolean createTimed = true, hardAI, skillsOnly;
     private int createMinutes = FrontierRules.DEFAULT_TIMED_MINUTES, menuSelected;
     private int roomFilter;
     private int presetScroll, pickerScroll, teamScroll;
@@ -200,6 +202,8 @@ public final class FrontierScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override protected void init() {
+        createMenu = null;
+        difficultyTarget = null;
         int preferredWidth = switch (page) {
             case CREATE, INVITE, WATCH -> 320;
             case PRESETS -> 336;
@@ -209,7 +213,7 @@ public final class FrontierScreen extends Screen {
             case ROOM -> 334;
             case WAITING -> 350;
             case WATCH -> 160;
-            case CREATE -> createMode == CreateMode.TEAMS ? 195 : 146;
+            case CREATE -> createMode == CreateMode.TEAMS ? 216 : createMode == CreateMode.PRACTICE ? 182 : 156;
             default -> 300;
         };
         w = Math.min(preferredWidth, width - 14);
@@ -291,29 +295,42 @@ public final class FrontierScreen extends Screen {
     }
 
     private int createRow(int row) {
-        int last = createMode == CreateMode.TEAMS && createTimed ? 3 : 2;
-        return y + 34 + row * Math.clamp((h - 64) / Math.max(1, last), 21, 27);
+        int last = basicRuleRow();
+        return y + 34 + row * Math.clamp((h - 86) / last, 21, 27);
+    }
+    private int basicRuleRow() {
+        return switch (createMode) {
+            case DUEL -> 2;
+            case PRACTICE -> 3;
+            case TEAMS -> createTimed ? 4 : 3;
+        };
     }
     private int createInputX() { return x + Math.min(108, w * 2 / 5); }
     private int createInputWidth() { return x + w - 13 - createInputX(); }
-    private int createMenuAnchor() { return createRow(createMenu == CreateMenu.MODE ? 0 : createMenu == CreateMenu.RULE ? 2 : 3); }
     private int menuTop() {
-        int anchor = createMenuAnchor(), menuHeight = 19 * optionCount();
+        int anchor = menuY, menuHeight = 19 * optionCount();
         return anchor + 20 + menuHeight < height - 4 ? anchor + 20 : Math.max(4, anchor - menuHeight);
     }
     private int optionCount() {
         return switch (createMenu) {
             case MODE -> CreateMode.values().length;
-            case RULE -> 2;
+            case RULE, DIFFICULTY, BASIC -> 2;
             case TIME -> FrontierRules.TIMED_MINUTES.size();
         };
     }
 
     private void dropdown(CreateMenu menu, int row, int selected) {
-        btn(createInputX(), createRow(row), createInputWidth(), createOption(menu, selected).copy().append("  ▾"), () -> {
-            createMenu = menu;
-            menuSelected = selected;
-        });
+        btn(createInputX(), createRow(row), createInputWidth(), createOption(menu, selected).copy().append("  ▾"), () ->
+                openMenu(menu, createInputX(), createRow(row), createInputWidth(), selected, null));
+    }
+
+    private void openMenu(CreateMenu menu, int x, int y, int width, int selected, UUID bot) {
+        createMenu = menu;
+        menuX = x;
+        menuY = y;
+        menuWidth = width;
+        menuSelected = selected;
+        difficultyTarget = bot;
     }
 
     private void createForm() {
@@ -329,19 +346,30 @@ public final class FrontierScreen extends Screen {
             dropdown(CreateMenu.RULE, 2, createTimed ? 0 : 1);
             if (createTimed) dropdown(CreateMenu.TIME, 3, FrontierRules.TIMED_MINUTES.indexOf(createMinutes));
         }
+        if (practice) dropdown(CreateMenu.DIFFICULTY, 2, hardAI ? 1 : 0);
+        dropdown(CreateMenu.BASIC, basicRuleRow(), skillsOnly ? 1 : 0);
         btn(createInputX(), y + h - 27, createInputWidth(), text("create"), true, Action.PRIMARY, () -> request("create", tag -> {
             tag.putString("stake", practice || stake.isBlank() ? "0" : stake);
             tag.putBoolean("multi", createMulti);
             tag.putBoolean("practice", practice);
+            tag.putBoolean("hardAI", practice && hardAI);
+            tag.putBoolean("skillsOnly", skillsOnly);
             tag.putInt("minutes", createMulti && createTimed ? createMinutes : 0);
         }));
     }
 
     private void drawCreateForm(GuiGraphics g) {
-        String[] labels = {"create_mode", "stake_label", "create_rule", "create_time"};
-        for (int i = 0; i < (createMode == CreateMode.TEAMS ? createTimed ? 4 : 3 : 2); i++) {
-            FrontierConsole.text(g, font, text(labels[i]), x + 15, createRow(i) + 6, createInputX() - x - 20, i == 1 ? GOLD : TEXT);
-        }
+        createLabel(g, text("create_mode"), 0);
+        createLabel(g, text("stake_label"), 1);
+        if (createMode == CreateMode.TEAMS) {
+            createLabel(g, text("create_rule"), 2);
+            if (createTimed) createLabel(g, text("create_time"), 3);
+        } else if (createMode == CreateMode.PRACTICE) createLabel(g, Component.translatable("rumble.rules.difficulty"), 2);
+        createLabel(g, Component.translatable("rumble.rules.basic_label"), basicRuleRow());
+    }
+
+    private void createLabel(GuiGraphics g, Component label, int row) {
+        FrontierConsole.text(g, font, label, x + 15, createRow(row) + 6, createInputX() - x - 20, row == 1 ? GOLD : TEXT);
     }
 
     private static Component createOption(CreateMenu menu, int index) {
@@ -351,6 +379,8 @@ public final class FrontierScreen extends Screen {
                 case TEAMS -> "mode_multi";
                 case PRACTICE -> "bot_mode";
             });
+            case DIFFICULTY -> Component.translatable("rumble.rules." + (index == 0 ? "easy_short" : "hard_short"));
+            case BASIC -> Component.translatable("rumble.rules." + (index == 0 ? "basic" : "skills"));
             case RULE -> text(index == 0 ? "timed" : "elimination");
             case TIME -> text("minutes_option", FrontierRules.TIMED_MINUTES.get(index));
         };
@@ -360,6 +390,14 @@ public final class FrontierScreen extends Screen {
         switch (createMenu) {
             case MODE -> createMode = CreateMode.values()[index];
             case RULE -> createTimed = index == 0;
+            case BASIC -> skillsOnly = index == 1;
+            case DIFFICULTY -> {
+                if (difficultyTarget == null) hardAI = index == 1;
+                else request("bot_level", tag -> {
+                    tag.putUUID("target", difficultyTarget);
+                    tag.putBoolean("hardAI", index == 1);
+                });
+            }
             case TIME -> createMinutes = FrontierRules.TIMED_MINUTES.get(index);
         }
         createMenu = null;
@@ -367,7 +405,7 @@ public final class FrontierScreen extends Screen {
     }
 
     private void drawCreateMenu(GuiGraphics g, int mx, int my) {
-        int top = menuTop(), left = createInputX(), rows = optionCount(), menuWidth = createInputWidth();
+        int top = menuTop(), left = menuX, rows = optionCount();
         g.pose().pushPose();
         try {
             g.pose().translate(0, 0, 400);
@@ -382,7 +420,7 @@ public final class FrontierScreen extends Screen {
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (dialogOpen() && key == GLFW.GLFW_KEY_ESCAPE) { dismissDialog(); return true; }
-        if (page == Page.CREATE && createMenu != null) {
+        if (createMenu != null) {
             if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
                 menuSelected = Math.clamp(menuSelected + (key == GLFW.GLFW_KEY_UP ? -1 : 1), 0, optionCount() - 1);
             } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) selectCreateOption(menuSelected);
@@ -503,7 +541,7 @@ public final class FrontierScreen extends Screen {
             boolean owner = host.hasUUID("player") && host.getUUID("player").equals(seat.getUUID("player"));
             int portraitX = left + total - 27, avatarX = left + 6;
             boolean removeBot = seat.getBoolean("bot") && state.getBoolean("owner");
-            int nameEnd = removeBot ? portraitX - 47 : self ? portraitX - 24 : portraitX;
+            int nameEnd = removeBot ? portraitX - 85 : self ? portraitX - 24 : portraitX;
             addContent((g, mx, my, dt) -> {
                 card(g, left, top, total, TEAM_STRIDE - 2, accent, false);
                 g.fill(left + 2, top + 4, left + 4, top + TEAM_STRIDE - 7, seatColor(seat));
@@ -523,6 +561,7 @@ public final class FrontierScreen extends Screen {
                     () -> request("remove_bot", tag -> tag.putUUID("target", seat.getUUID("player"))),
                     (g, b, dt) -> OreUiRenderer.labeledButton(g, font, Component.literal("×"),
                             b.getX(), b.getY(), b.getWidth(), b.getHeight(), Action.DANGER, b.isHoveredOrFocused(), b.active, 1, accent));
+            if (removeBot) botLevel(seat, portraitX - 83, centerY - 9);
             if (removeBot) botPresetButton(seat.getUUID("player"), 0, portraitX - 46, centerY - 9, 20, 19, accent);
             if (self) control(portraitX - 23, centerY - 9, 20, 19, text("choose_preset"), !ready, true,
                     this::openPresets, (g, b, dt) -> OreUiRenderer.labeledButton(g, font, Component.literal("⇄"),
@@ -656,6 +695,8 @@ public final class FrontierScreen extends Screen {
         listContent = false;
         btn(x + 9, y + 7, 77, text("leave"), () -> request("leave", tag -> {}));
         inviteButton();
+        if (state.getBoolean("owner") && rival.getBoolean("bot") && rival.hasUUID("player"))
+            botLevel(rival, teamX(false) + 4, y + 39);
         int middle = x + w / 2, footer = y + h - 26;
         if (!watching()) {
             int confirmX = middle - (state.getBoolean("owner") ? 95 : 45);
@@ -693,6 +734,15 @@ public final class FrontierScreen extends Screen {
         if (!state.getBoolean("owner")) return false;
         return state.getList("seats", Tag.TAG_COMPOUND).stream().anyMatch(row -> row instanceof CompoundTag seat
                 && seat.getBoolean("bot") && seat.hasUUID("player") && target.id().equals(seat.getUUID("player")));
+    }
+
+    private void botLevel(CompoundTag seat, int x, int y) {
+        boolean hard = seat.getBoolean("hardAI");
+        control(x, y, 34, 19, Component.translatable("rumble.rules." + (hard ? "hard" : "easy")), true, true,
+                () -> openMenu(CreateMenu.DIFFICULTY, x, y, 34, hard ? 1 : 0, seat.getUUID("player")), (g, b, dt) -> {
+                    OreUiRenderer.labeledButton(g, font, createOption(CreateMenu.DIFFICULTY, hard ? 1 : 0).copy().append(" ▾"),
+                            x, y, b.getWidth(), b.getHeight(), hard ? Action.PRIMARY : Action.SECONDARY, b.isHoveredOrFocused(), b.active, 1, hard ? GOLD : CYAN);
+                });
     }
 
     private void botPresetButton(UUID id, int slot, int x, int y, int w, int h, int accent) {
@@ -1081,9 +1131,9 @@ public final class FrontierScreen extends Screen {
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (dialogOpen()) { super.mouseClicked(mx, my, button); return true; }
-        if (page == Page.CREATE && createMenu != null && button == 0) {
+        if (createMenu != null && button == 0) {
             int menuTop = menuTop();
-            if (inside(mx, my, createInputX(), menuTop, createInputWidth(), optionCount() * 19)) {
+            if (inside(mx, my, menuX, menuTop, menuWidth, optionCount() * 19)) {
                 selectCreateOption((int) (my - menuTop) / 19);
             } else createMenu = null;
             return true;
@@ -1142,7 +1192,7 @@ public final class FrontierScreen extends Screen {
             spectatorOffset = Math.clamp(spectatorOffset + (dy < 0 ? 1 : -1), 0, spectatorMaxOffset());
             return true;
         }
-        if (page == Page.CREATE && createMenu != null) return true;
+        if (createMenu != null) return true;
         if ((page == Page.ROOM || page == Page.PRESETS) && move >= 0) {
             if (dy != 0 && inside(mx, my, moveListX(), moveListY(), moveListW(), moveListHeight()))
                 moveOffset = Math.clamp(moveOffset + (dy < 0 ? 1 : -1), 0, Math.max(0, candidates(editingPick(slot)).size() - moveListRows()));
@@ -1326,7 +1376,7 @@ public final class FrontierScreen extends Screen {
         super.render(g, mx, my, delta);
         if (scrollPage() && move < 0) drawScrollBar(g, scrollbarX(), scrollTop(), scrollBottom() - scrollTop(), scroll(), scrollLimit(), contentHeight());
         if (page == Page.PICKER && generationsOpen) drawGenerations(g, mx, my);
-        if (page == Page.CREATE && createMenu != null) drawCreateMenu(g, mx, my);
+        if (createMenu != null) drawCreateMenu(g, mx, my);
         if (inspectedMove != null && !dialogOpen()) {
             int panelWidth = Math.min(152, width - 8);
             int side = mx + 13 + panelWidth < width ? mx + 13 : mx - panelWidth - 6;
@@ -1403,7 +1453,9 @@ public final class FrontierScreen extends Screen {
             if (owner) g.renderOutline(avatarX - 2, y + 39, 20, 20, GOLD);
             player(g, seat, avatarX, y + 41, 16, owner ? GOLD : accent);
             var name = seat.isEmpty() ? Component.literal("—") : seatLabel(seat);
-            center(g, font, name, sx + ww / 2, y + 45, ww - 46, seatColor(seat));
+            int nameStart = !left && state.getBoolean("owner") && seat.getBoolean("bot") ? 41 : 23;
+            int nameWidth = ww - nameStart - 23;
+            center(g, font, name, sx + nameStart + nameWidth / 2, y + 45, nameWidth, seatColor(seat));
         }
         int middle = x + w / 2, rail = centerRail(), top = scrollTop();
         int railH = scrollBottom() - top - 3;

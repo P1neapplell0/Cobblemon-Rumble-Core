@@ -1,3 +1,10 @@
+[appearance]
+	#Art style for all Arc Quest HUDs and screens. DEFAULT preserves the original appearance; ORE uses pixel bevels; MODERNA uses fantasy metalwork and crystals; CYBERPUNK uses cutouts and luminous accents; WYRMHEART uses gothic engraved metalwork and medallions. All keep existing theme colors and translucent HUD backgrounds. Applies immediately.
+	#Allowed Values: DEFAULT, ORE, MODERNA, CYBERPUNK, WYRMHEART
+	hud_art_style = "ORE"
+	#Optional custom HUD style id registered by an external mod (e.g. 'arc_quest_pokemon_style:pokemon_day'). Leave empty to use hud_art_style.
+	hud_custom_style = "arc_quest_pokemon_style:pokemon_night"
+
 [quest_journal]
 	#Whether to show the history tab in the quest journal.
 	enable_history_tab = true
@@ -11,8 +18,3 @@
 [quest_markers]
 	#Whether Arc Quest markers are mirrored to Xaero's Minimap as third-party waypoints when installed.
 	sync_to_xaero_minimap = true
-
-[appearance]
-	#Art style for all Arc Quest HUDs and screens. DEFAULT preserves the original appearance; ORE uses pixel bevels; MODERNA uses fantasy metalwork and crystals; CYBERPUNK uses cutouts and luminous accents; WYRMHEART uses gothic engraved metalwork and medallions. All keep existing theme colors and translucent HUD backgrounds. Applies immediately.
-	#Allowed Values: DEFAULT, ORE, MODERNA, CYBERPUNK, WYRMHEART
-	hud_art_style = "ORE"

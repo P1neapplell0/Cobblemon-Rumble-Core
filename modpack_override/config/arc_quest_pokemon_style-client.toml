@@ -1,0 +1,3 @@
+[style_visibility]
+	#Hide all non-Pokémon HUD art styles in Arc Quest settings so only Pokémon Day and Pokémon Night can be selected.
+	hide_other_styles = true

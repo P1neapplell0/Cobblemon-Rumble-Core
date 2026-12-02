@@ -74,9 +74,22 @@ public final class ArenaPackets {
         @Override public Type<GymReport> type() { return TYPE; }
     }
 
+    public record ExitReport(UUID room) implements CustomPacketPayload {
+        static final Type<ExitReport> TYPE = new Type<>(PrologueWorld.id("exit_report"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ExitReport> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, ExitReport::room, ExitReport::new);
+        public Type<ExitReport> type() { return TYPE; }
+    }
+    public record KillFeed(ResourceLocation dimension, CompoundTag row) implements CustomPacketPayload {
+        static final Type<KillFeed> TYPE = new Type<>(PrologueWorld.id("team_ko_feed"));
+        static final StreamCodec<RegistryFriendlyByteBuf, KillFeed> CODEC = StreamCodec.composite(ResourceLocation.STREAM_CODEC, KillFeed::dimension, ByteBufCodecs.COMPOUND_TAG, KillFeed::row, KillFeed::new);
+        public Type<KillFeed> type() { return TYPE; }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         var net = event.registrar("3");
         GimmickCinematics.register(net);
+        net.playToServer(ExitReport.TYPE, ExitReport.CODEC, (p, ctx) -> ArenaMatch.exitReport((ServerPlayer) ctx.player(), p.room()));
+        net.playToClient(KillFeed.TYPE, KillFeed.CODEC, (p, ctx) -> com.p1nero.cobblemon.rumblecore.client.combat.TeamKillFeed.push(p));
         net.playToServer(UseTera.TYPE, UseTera.CODEC, (p, ctx) -> TeraCombat.use((ServerPlayer) ctx.player()));
         net.playToClient(TeraUsed.TYPE, TeraUsed.CODEC, (p, ctx) -> PrologueClient.teraUsed(p.used()));
         net.playToServer(UseHeld.TYPE, UseHeld.CODEC, (p, ctx) -> ArenaMatch.useHeld((ServerPlayer) ctx.player()));

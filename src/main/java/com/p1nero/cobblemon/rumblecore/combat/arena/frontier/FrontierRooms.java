@@ -5,6 +5,7 @@ import com.johnn.realtimecobblemon.SmashConfig;
 import com.p1nero.cobblemon.rumblecore.CobblemonRumbleCore;
 import com.p1nero.cobblemon.rumblecore.client.combat.FrontierScreen;
 import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaMatch;
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaRules;
 import com.p1nero.cobblemon.rumblecore.phone.PhoneApp;
 import com.p1nero.cobblemon.rumblecore.phone.PhoneState;
 import com.p1nero.cobblemon.rumblecore.prologue.MegaSimulator;
@@ -75,7 +76,7 @@ public final class FrontierRooms {
         final String name;
         final boolean bot;
         final FrontierRoster.Pick[] picks = {FrontierRoster.EMPTY, FrontierRoster.EMPTY, FrontierRoster.EMPTY};
-        boolean ready, away;
+        boolean ready, away, hard;
         int side, locked;
         FrontierRoster.Pick pendingPick = FrontierRoster.EMPTY;
 
@@ -107,6 +108,7 @@ public final class FrontierRooms {
         final boolean multiplayer;
         int expires;
         final int minutes;
+        ArenaRules rules = ArenaRules.DEFAULT;
         boolean starting;
         boolean settled;
 
@@ -349,8 +351,10 @@ public final class FrontierRooms {
             var host = new Seat(player);
             if (!debit(player, stake)) { problem(player, "funds"); return; }
             room = new Room(player, host, stake, multi, minutes);
+            room.rules = new ArenaRules(practice && command.getBoolean("hardAI"), command.getBoolean("skillsOnly"));
             if (practice) {
                 var bot = new Seat(1);
+                bot.hard = room.rules.hard();
                 room.seats.put(bot.id, bot);
             }
             ROOMS.put(room.id, room);
@@ -381,6 +385,15 @@ public final class FrontierRooms {
             broadcast(player.server, room);
             return;
         }
+        if ("bot_level".equals(action) && owner && !room.starting && command.hasUUID("target")) {
+            var bot = room.seats.get(command.getUUID("target"));
+            if (bot != null && bot.bot) {
+                bot.hard = command.contains("hardAI") ? command.getBoolean("hardAI") : !bot.hard;
+                room.touch(player);
+                broadcast(player.server, room);
+            }
+            return;
+        }
         if ("bot_preset".equals(action)) {
             if (!owner || room.stake.signum() != 0 || !command.hasUUID("target")
                     || !command.contains("slot", Tag.TAG_INT)) { send(player, false); return; }
@@ -402,6 +415,7 @@ public final class FrontierRooms {
                 if (!command.contains("side", Tag.TAG_INT) || side < 0 || side > 1) { send(player, false); return; }
                 if (room.seats.values().stream().filter(s -> s.bot).count() >= TEAM_BOT_LIMIT) { problem(player, "bot_limit"); return; }
                 var bot = new Seat(side);
+                bot.hard = room.rules.hard();
                 var pick = FrontierBotDraft.pick(bot.draft(), FrontierRoster.EMPTY);
                 if (pick == null) { problem(player, "unavailable"); return; }
                 bot.picks[0] = pick;
@@ -441,7 +455,7 @@ public final class FrontierRooms {
                     }
                     var entries = new LinkedHashMap<UUID, ArenaMatch.TeamEntry>();
                     try {
-                        for (var other : room.seats.values()) entries.put(other.id, new ArenaMatch.TeamEntry(other.side, FrontierRoster.create(other.draft()), other.bot ? other.name : null));
+                        for (var other : room.seats.values()) entries.put(other.id, new ArenaMatch.TeamEntry(other.side, FrontierRoster.create(other.draft()), other.bot ? other.name : null, other.hard));
                     } catch (RuntimeException failure) { problem(player, "unavailable"); return; }
                     room.starting = true;
                     Room active = room;
@@ -503,7 +517,7 @@ public final class FrontierRooms {
                     try {
                         if (ArenaMatch.startFrontierTeams(player, Map.of(
                                 seat.id, new ArenaMatch.TeamEntry(0, seat.forMatch(), null),
-                                opponent.id, new ArenaMatch.TeamEntry(1, opponent.forMatch(), opponent.name)),
+                                opponent.id, new ArenaMatch.TeamEntry(1, opponent.forMatch(), opponent.name, opponent.hard)),
                                 0, List.copyOf(room.spectators.keySet()), winner -> escrow.accept(winner == 0 ? seat.id : null), true)) registerLive(room, player);
                         else escrow.accept(null);
                     } catch (RuntimeException failure) { escrow.accept(null); }
@@ -731,7 +745,7 @@ public final class FrontierRooms {
 
     private static void registerLive(Room room, ServerPlayer leader) {
         var match = ArenaMatch.inArena(leader);
-        if (match != null) LIVE.put(room.id, new LiveRoom(room, match));
+        if (match != null) { room.rules.apply(match); LIVE.put(room.id, new LiveRoom(room, match)); }
     }
 
     public static void endLive(MinecraftServer server, ArenaMatch match) {
@@ -900,6 +914,7 @@ public final class FrontierRooms {
         var data = new CompoundTag();
         data.putString("name", seat.name);
         data.putBoolean("bot", seat.bot);
+        data.putBoolean("hardAI", seat.hard);
         data.putUUID("player", seat.id);
         data.putBoolean("ready", seat.ready);
         data.putBoolean("away", seat.away);
@@ -919,6 +934,7 @@ public final class FrontierRooms {
         var data = new CompoundTag();
         data.putString("name", seat.name);
         data.putBoolean("bot", seat.bot);
+        data.putBoolean("hardAI", seat.hard);
         data.putUUID("player", seat.id);
         data.putBoolean("ready", seat.ready);
         data.putBoolean("away", seat.away);

@@ -13,6 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = InstanceManager.class, remap = false)
 abstract class FrontierSpectatorEntry {
+    // At report timeout return non-member spectators before Custom Instances unloads the world.
+    @Inject(method = "destroy", at = @At("HEAD"))
+    private void rumble$returnReportSpectators(InstanceSession session, CallbackInfo ci) {
+        if (session instanceof com.p1nero.cobblemon.rumblecore.combat.arena.ArenaMatch match && match.getLevel() != null)
+            FrontierSpectators.end(match.getLevel().getServer(), match);
+    }
+
     @Inject(method = "permitsEntry", at = @At("HEAD"), cancellable = true)
     private void rumble$permitSpectatorTransfer(ServerPlayer player, ServerLevel destination, CallbackInfoReturnable<Boolean> cir) {
         if (FrontierSpectators.permitsEntry(player, destination)) cir.setReturnValue(true);

@@ -1,5 +1,7 @@
 package com.p1nero.cobblemon.rumblecore.mixin.realtimecobblemon.combat;
 
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaRules;
+import com.p1nero.cobblemon.rumblecore.combat.arena.ArenaTactics;
 import com.p1nero.cobblemon.rumblecore.combat.arena.GimmickCinematics;
 import com.johnn.realtimecobblemon.Smash;
 import com.cobblemon.mod.common.api.moves.Move;
@@ -31,7 +33,7 @@ abstract class RealtimeMoveWindupInput {
     @Inject(method = "use0", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/server/level/ServerPlayer;level()Lnet/minecraft/world/level/Level;", ordinal = 0), cancellable = true)
     private static void rumble$requirePp(ServerPlayer player, int slot, float charge, CallbackInfo ci, @Local Move move) {
-        if (move.getCurrentPp() > 0) return;
+        if (ArenaRules.of(player).skillsOnly() || move.getCurrentPp() > 0) return;
         player.displayClientMessage(Component.translatable("rumble.realtime.no_pp", move.getDisplayName()), true);
         ci.cancel();
     }
@@ -45,8 +47,9 @@ abstract class RealtimeMoveWindupInput {
     // This is after validation and after the windup; cancelled casts never spend PP.
     @Inject(method = "use0", at = @At(value = "FIELD", target =
             "Lcom/johnn/realtimecobblemon/Smash$Session;cooldownTotal:[I"))
-    private static void rumble$spendPp(ServerPlayer player, int slot, float charge, CallbackInfo ci, @Local Move move) {
-        move.setCurrentPp(Math.max(0, move.getCurrentPp() - 1));
+    private static void rumble$spendPp(ServerPlayer player, int slot, float charge, CallbackInfo ci, @Local Move move, @Local MoveInfo info) {
+        ArenaTactics.contactReleased(player, info);
+        if (!ArenaRules.of(player).skillsOnly()) move.setCurrentPp(Math.max(0, move.getCurrentPp() - 1));
     }
 
     @Inject(method = "use0", at = @At(value = "INVOKE", target =
@@ -62,6 +65,17 @@ abstract class RealtimeMoveWindupInput {
             "Lcom/johnn/realtimecobblemon/moves/Fighting;spinFree(Lcom/johnn/realtimecobblemon/Smash$Session;)Z"))
     private static boolean rumble$deferRapidSpin(Smash.Session session, Operation<Boolean> original) {
         return RealtimeMoveWindup.releasingPlayerMove(session.player) && original.call(session);
+    }
+
+    // RTC 1.0.3alpha.1: hit() plays impact VFX and audio even when its damage branch
+    // returns zero. Preserve the cast/trail and the earlier guard/immune feedback.
+    @Inject(method = "hit", at = @At(value = "INVOKE_ASSIGN", target =
+            "Lcom/johnn/realtimecobblemon/moves/MoveEngine;deal(Lcom/johnn/realtimecobblemon/moves/MoveEngine$Cast;Lnet/minecraft/world/entity/LivingEntity;F)F"), cancellable = true)
+    private static void rumble$skipRejectedImpact(@org.spongepowered.asm.mixin.injection.Coerce Object cast, LivingEntity target,
+            int hit, CallbackInfo ci, @Local(index = 9) float dealt, @Local MoveInfo move) {
+        if (dealt <= 0 && !move.isStatus() && target instanceof com.cobblemon.mod.common.entity.pokemon.PokemonEntity
+                && target.level() instanceof net.minecraft.server.level.ServerLevel level
+                && com.p1nero.cobblemon.rumblecore.combat.arena.ArenaMatch.isArena(level)) ci.cancel();
     }
 
     @Inject(method = "deal(Lcom/johnn/realtimecobblemon/Smash$Session;Lnet/minecraft/world/entity/LivingEntity;F)F",
