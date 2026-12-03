@@ -1,9 +1,13 @@
 {
+  "rumble.result.victory": "胜利",
+  "rumble.result.defeat": "失败",
+  "rumble.result.stats": "%s KO   /   %s 伤害",
   "rumble.cinematic.mega_evolution": "超级进化",
   "rumble.cinematic.dynamax": "极巨化",
   "rumble.cinematic.z_move": "Z 招式",
   "rumble.cinematic.terastalization": "太晶化",
   "rumble.frontier.draft_confirm_hint": "%sP 已选好，点击「确定」锁定",
+  "rumble.gym.rolling_dps": "%s · 近 10 秒平均 DPS",
   "rumble.gym.team_dps": "全队 DPS 对比",
   "rumble.gym.no_dps_samples": "这场记录未保存 DPS 曲线。",
   "rumble.gym.report_countdown": "%s 秒后自动退出",

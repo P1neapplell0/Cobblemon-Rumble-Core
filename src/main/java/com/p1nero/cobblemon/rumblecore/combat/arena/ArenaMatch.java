@@ -579,6 +579,9 @@ public final class ArenaMatch extends InstanceSession {
         }
         var support = opponents.stream().skip(1)
                 .map(actor -> ArenaIntro.Portrait.trainer(actor.name(), actor.aspect())).toList();
+        var participants = !pvp && partyBattle() ? getMembers().keySet().stream()
+                .map(server.getPlayerList()::getPlayer).filter(java.util.Objects::nonNull)
+                .map(player -> ArenaIntro.Portrait.player(player.getUUID(), player.getDisplayName())).toList() : List.<ArenaIntro.Portrait>of();
         for (UUID id : getMembers().keySet()) {
             var viewer = server.getPlayerList().getPlayer(id);
             if (viewer == null) continue;
@@ -594,7 +597,8 @@ public final class ArenaMatch extends InstanceSession {
                 PacketDistributor.sendToPlayer(viewer, new ArenaIntro.Start(getId(), getDimension().location(), own, opponent,
                         introRoster(host ? frontier.host() : frontier.guest()), introRoster(host ? frontier.guest() : frontier.host())));
             } else {
-                PacketDistributor.sendToPlayer(viewer, new ArenaIntro.Start(getId(), getDimension().location(), own, opponent, List.of(), support));
+                var partners = participants.stream().filter(other -> !other.player().equals(id)).toList();
+                PacketDistributor.sendToPlayer(viewer, new ArenaIntro.Start(getId(), getDimension().location(), own, opponent, partners, support));
             }
         }
         introAt = server.getTickCount();

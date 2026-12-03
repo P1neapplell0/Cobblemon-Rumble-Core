@@ -1,4 +1,8 @@
 {
+  "frontier_results.victory": {"sounds":["cobblemon_rumble_core:frontier_results/victory"]},
+  "frontier_results.defeat": {"sounds":["cobblemon_rumble_core:frontier_results/defeat"]},
+  "frontier_results.draw": {"sounds":["cobblemon_rumble_core:frontier_results/draw"]},
+  "frontier_results.mvp": {"sounds":["cobblemon_rumble_core:frontier_results/mvp"]},
   "battle.standard": {
     "sounds": [
       {

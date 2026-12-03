@@ -55,7 +55,7 @@ public final class ArenaIntro {
         public static final StreamCodec<RegistryFriendlyByteBuf, Start> CODEC = StreamCodec.composite(
                 UUIDUtil.STREAM_CODEC, Start::match, ResourceLocation.STREAM_CODEC, Start::destination,
                 Portrait.CODEC, Start::left, Portrait.CODEC, Start::right,
-                Portrait.CODEC.apply(ByteBufCodecs.list(3)), Start::leftSupport,
+                Portrait.CODEC.apply(ByteBufCodecs.list(ArenaMatch.GYM_SLOTS - 1)), Start::leftSupport,
                 Portrait.CODEC.apply(ByteBufCodecs.list(3)), Start::rightSupport, Start::new);
         @Override public Type<Start> type() { return TYPE; }
     }

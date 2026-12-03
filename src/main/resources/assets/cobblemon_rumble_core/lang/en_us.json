@@ -1,9 +1,13 @@
 {
+  "rumble.result.victory": "Victory",
+  "rumble.result.defeat": "Defeat",
+  "rumble.result.stats": "%s KO   /   %s damage",
   "rumble.cinematic.mega_evolution": "Mega Evolution",
   "rumble.cinematic.dynamax": "Dynamax",
   "rumble.cinematic.z_move": "Z-Move",
   "rumble.cinematic.terastalization": "Terastallization",
   "rumble.frontier.draft_confirm_hint": "%sP selected — click Confirm to lock in",
+  "rumble.gym.rolling_dps": "%s · 10-second rolling DPS",
   "rumble.gym.team_dps": "Team DPS comparison",
   "rumble.gym.no_dps_samples": "This run has no saved DPS samples.",
   "rumble.gym.report_countdown": "Leaving in %s s",

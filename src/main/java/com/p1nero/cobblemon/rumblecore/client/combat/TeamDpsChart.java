@@ -2,8 +2,6 @@ package com.p1nero.cobblemon.rumblecore.client.combat;
 
 import com.p1nero.cobblemon.rumblecore.client.ui.ore.OreTheme;
 import com.p1nero.misc.custom_instances.api.battle.BattleReport;
-import com.p1nero.misc.custom_instances.api.battle.PlayerBattleStats;
-import com.p1nero.misc.custom_instances.client.screen.battle.DpsChart;
 import com.p1nero.misc.custom_instances.client.screen.information.InstanceInformationScreen;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,7 +15,6 @@ final class TeamDpsChart {
             0xFFB58CF2, 0xFF6ED3C1, 0xFFE8835B, 0xFFB9C95A};
     private static final int ROW_HEIGHT = 12;
 
-    private TeamDpsChart() {}
 
     static Legend layoutLegend(Font font, BattleReport report, int width, net.minecraft.nbt.CompoundTag deaths) {
         List<Label> labels = new ArrayList<>();
@@ -54,52 +51,80 @@ final class TeamDpsChart {
         }
     }
 
-    static void render(GuiGraphics g, Font font, BattleReport report, int left, int top, int width, int height,
-                       int mouseX, int mouseY) {
+    private final List<double[]> rates = new ArrayList<>();
+    private final long elapsed;
+    private final int steps;
+    private double peak = 1;
+
+    TeamDpsChart(BattleReport report, int width) {
+        elapsed = Math.max(1, report.elapsedTicks());
+        steps = Math.max(1, width - 1);
+        for (var player : report.players()) {
+            var samples = player.damageSamples();
+            double[] sums = new double[samples.size() + 1];
+            for (int i = 0; i < samples.size(); i++) sums[i + 1] = sums[i] + samples.get(i);
+            double[] series = new double[steps + 1];
+            for (int i = 1; i <= steps; i++) {
+                double end = elapsed * (i / (double) steps);
+                double start = Math.max(0, end - 200);
+                series[i] = (totalAt(sums, end, report.sampleTicks()) - totalAt(sums, start, report.sampleTicks())) * 20 / (end - start);
+                peak = Math.max(peak, series[i]);
+            }
+            rates.add(series);
+        }
+    }
+
+    private double totalAt(double[] sums, double tick, long interval) {
+        int bucket = (int) Math.min(sums.length - 1, tick / interval);
+        if (bucket == sums.length - 1) return sums[bucket];
+        double begin = bucket * (double) interval;
+        double duration = Math.min(interval, elapsed - begin);
+        if (duration <= 0) return sums[bucket];
+        return sums[bucket] + (sums[bucket + 1] - sums[bucket]) * ((tick - begin) / duration);
+    }
+
+    void render(GuiGraphics g, Font font, int left, int top, int width, int height, int mouseX, int mouseY) {
         g.fill(left, top, left + width, top + height, 0xFF18191A);
         for (int index = 0; index <= 2; index++) {
             int y = top + index * (height - 1) / 2;
             g.fill(left, y, left + width, y + 1, 0xFF48494A);
         }
-        double peak = 1;
-        for (PlayerBattleStats player : report.players()) {
-            for (int index = 0; index < player.damageSamples().size(); index++) {
-                peak = Math.max(peak, DpsChart.sampleDps(report, player, index));
+        var vertices = g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
+        var matrix = g.pose().last().pose();
+        for (int player = 0; player < rates.size(); player++) {
+            var series = rates.get(player);
+            for (int i = 0; i < steps; i++) {
+                double y0 = top + height - 2 - series[i] / peak * (height - 3);
+                double y1 = top + height - 2 - series[i + 1] / peak * (height - 3);
+                float thickness = (float) Math.min(3, .72 * Math.hypot(1, y1 - y0));
+                float x = left + i;
+                vertices.addVertex(matrix, x, (float)y0 - thickness, 0).setColor(color(player));
+                vertices.addVertex(matrix, x, (float)y0 + thickness, 0).setColor(color(player));
+                vertices.addVertex(matrix, x + 1, (float)y1 + thickness, 0).setColor(color(player));
+                vertices.addVertex(matrix, x + 1, (float)y1 - thickness, 0).setColor(color(player));
             }
         }
-        long elapsedTicks = Math.max(1, report.elapsedTicks());
-        for (int playerIndex = 0; playerIndex < report.players().size(); playerIndex++) {
-            PlayerBattleStats player = report.players().get(playerIndex);
-            int previousX = left, previousY = top + height - 1;
-            for (int index = 0; index < player.damageSamples().size(); index++) {
-                long sampleEnd = Math.min(elapsedTicks, (index + 1L) * report.sampleTicks());
-                int x = left + (int) (sampleEnd * (width - 1) / elapsedTicks);
-                int y = top + height - 1 - (int) Math.round(DpsChart.sampleDps(report, player, index) / peak * (height - 2));
-                line(g, previousX, index == 0 ? y : previousY, x, y, color(playerIndex));
-                previousX = x;
-                previousY = y;
-            }
-        }
-        g.drawString(font, InstanceInformationScreen.number(peak), left + 3, top + 3, OreTheme.TEXT);
+        g.flush();
+        g.drawString(font, InstanceInformationScreen.number(peak) + " DPS", left + 3, top + 3, OreTheme.TEXT);
         int axisY = top + height + 3;
         g.drawString(font, "0", left, axisY, OreTheme.MUTED);
-        String duration = InstanceInformationScreen.duration(report.elapsedTicks());
+        String duration = InstanceInformationScreen.duration(elapsed);
         g.drawString(font, duration, left + width - font.width(duration), axisY, OreTheme.MUTED);
-        if (mouseX >= left && mouseX < left + width && mouseY >= top && mouseY < top + height) {
+        if (mouseX >= left && mouseX < left + width && mouseY >= top && mouseY < top + height)
             g.fill(mouseX, top, mouseX + 1, top + height, 0x77FFFFFF);
-        }
     }
 
-    private static int color(int index) {
-        return COLORS[index % COLORS.length];
+    void tooltip(GuiGraphics g, Font font, BattleReport report, int left, int top, int height, int mx, int my) {
+        int index = mx - left;
+        if (index < 0 || index > steps || my < top || my >= top + height) return;
+        var lines = new ArrayList<net.minecraft.network.chat.Component>();
+        lines.add(net.minecraft.network.chat.Component.translatable("rumble.gym.rolling_dps", InstanceInformationScreen.duration(Math.round(elapsed * (index / (double) steps)))));
+        for (int player = 0; player < rates.size(); player++) {
+            var label = report.players().get(player).name() + "  " + InstanceInformationScreen.number(rates.get(player)[index]);
+            lines.add(net.minecraft.network.chat.Component.literal(label).withColor(color(player) & 0xffffff));
+        }
+        g.renderComponentTooltip(font, lines, mx, my);
     }
 
-    private static void line(GuiGraphics g, int startX, int startY, int endX, int endY, int color) {
-        int steps = Math.max(1, Math.max(Math.abs(endX - startX), Math.abs(endY - startY)));
-        for (int step = 0; step <= steps; step++) {
-            int x = startX + Math.round((endX - startX) * step / (float) steps);
-            int y = startY + Math.round((endY - startY) * step / (float) steps);
-            g.fill(x, y, x + 1, y + 1, color);
-        }
-    }
+    private static int color(int index) { return COLORS[index % COLORS.length]; }
 }

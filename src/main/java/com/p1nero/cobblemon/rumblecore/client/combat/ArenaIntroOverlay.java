@@ -212,7 +212,7 @@ public final class ArenaIntroOverlay {
         int panel = maxX - minX;
         // Reserve room for the VS title, and keep every trainer on the same floor.
         int innerGap = panel / 7;
-        int leadWidth = (panel - innerGap) / 2;
+        int leadWidth = (panel - innerGap) / (support.size() + 1);
         int supportWidth = panel - innerGap - leadWidth;
         int supportX = direction == 1 ? minX : maxX - supportWidth;
         for (int i = 0; i < support.size(); i++) {
@@ -328,7 +328,7 @@ public final class ArenaIntroOverlay {
         }
     }
 
-    private static void renderModel(GuiGraphics graphics, LivingEntity model, int minX, int top, int maxX, int bottom,
+    static void renderModel(GuiGraphics graphics, LivingEntity model, int minX, int top, int maxX, int bottom,
                                     float centerX, float feet, float scale, long elapsed, float yaw, int direction) {
         model.yBodyRot = model.yBodyRotO = yaw;
         model.yHeadRot = model.yHeadRotO = yaw - direction * 9;
@@ -390,7 +390,7 @@ public final class ArenaIntroOverlay {
         return 1 - remaining * remaining * remaining;
     }
 
-    private static LivingEntity create(ArenaIntro.Portrait portrait, ClientLevel level) {
+    static LivingEntity create(ArenaIntro.Portrait portrait, ClientLevel level) {
         if (portrait.isTrainer()) {
             var trainer = GymStory.trainerModel(level, portrait.aspects().getFirst());
             trainer.addTag(TRAINER_PREVIEW_TAG);
