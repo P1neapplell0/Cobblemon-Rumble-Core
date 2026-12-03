@@ -15,7 +15,7 @@ import net.minecraft.world.entity.LivingEntity;
 
 final class FrontierResultShow {
     private static final int TITLE_END = 42, MVP_END = 124;
-    private static final ResourceLocation STAGE = art("stage"), MVP = art("mvp");
+    private static final ResourceLocation MVP = art("mvp");
     private final String verdict;
     private final ResourceLocation title;
     private final Component caption;
@@ -68,7 +68,7 @@ final class FrontierResultShow {
         float time = age + partial;
         boolean hero = age >= TITLE_END;
         boolean warm = hero ? red : verdict.equals("defeat") || red && verdict.equals("victory");
-        g.blit(STAGE, 0, 0, w, h, 0, 0, 1024, 576, 1024, 576);
+        g.fill(0, 0, w, h, hero ? 0x78101926 : 0x50101926);
         float entrance = Mth.clamp((hero ? time - TITLE_END : time) / 8f, 0, 1);
         float drift = (1 - entrance) * (1 - entrance);
         var quad = g.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
